@@ -1,5 +1,5 @@
 """Sandbox disaster recovery and operational diagnostics; not production authorization."""
-import os, sqlite3, secrets, time, json, tempfile, getpass, hashlib
+import os, sqlite3, secrets, time, json, tempfile, getpass, hashlib, re
 from pathlib import Path
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.exceptions import InvalidTag
@@ -25,12 +25,21 @@ def key(passphrase,salt):
     if not 16<=len(passphrase)<=512:raise ValueError('Use a unique backup passphrase of 16–512 characters.')
     return hashlib.scrypt(passphrase.encode(),salt=salt,n=65536,r=8,p=1,maxmem=128*1024*1024,dklen=32)
 
+def assert_synthetic_addresses(c):
+    # A sandbox may be imported or edited outside the app. Validate every known
+    # address-bearing table, not just login accounts. Never print the value.
+    for table,column in (('users','email'),('leads','email'),('outbox','recipient'),('suppression','email'),('campaign_targets','email')):
+        for (address,) in c.execute(f'SELECT {column} FROM {table}'):
+            if not isinstance(address,str) or len(address)>254 or not re.fullmatch(r'[^\s@]+@example\.test',address,re.I):
+                raise ValueError('Non-synthetic or invalid address detected; sandbox operation refused.')
+
+
 def validate(c):
     if c.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:raise ValueError('Database integrity check failed.')
     if c.execute('PRAGMA foreign_key_check').fetchone():raise ValueError('Database foreign key check failed.')
     tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not {'users','settings','sessions','appointments','companion_intakes','course_media','stripe_membership_orders','access_tokens','checkouts'}.issubset(tables):raise ValueError('Not a supported Coaching OS V14+ database.')
-    if c.execute("SELECT 1 FROM users WHERE email NOT LIKE '%@example.test' LIMIT 1").fetchone():raise ValueError('Non-synthetic account detected; backup refused.')
+    assert_synthetic_addresses(c)
     if not c.execute("SELECT 1 FROM users WHERE role='owner'").fetchone():raise ValueError('No owner account in backup.')
 
 def safe_write(path,data):

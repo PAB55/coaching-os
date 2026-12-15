@@ -13,7 +13,7 @@ def run(command, port=8000):
         return
     with tempfile.TemporaryDirectory(prefix='coachctl-') as tmp:
         env['COACH_DB']=str(Path(tmp)/'synthetic.sqlite3')
-        steps={'skills':[['tools/check_skills.py']], 'quick':[['tools/check_skills.py'],['-m','pytest','-q','tests/test_v22.py','tests/test_v23.py','tests/test_v24.py','tests/test_v25.py','tests/test_v26.py'],['companion_eval.py']], 'verify':[['tools/check_skills.py'],['-m','pytest','-q'],['companion_eval.py'],['smoke_local.py']], 'browser':[['smoke_local.py','--browser']]}[command]
+        steps={'skills':[['tools/check_skills.py']], 'quick':[['tools/check_skills.py'],['-m','pytest','-q','tests/test_v22.py','tests/test_v23.py','tests/test_v24.py','tests/test_v25.py','tests/test_v26.py','tests/test_v27.py','tests/test_v28.py'],['companion_eval.py'],['tools/postgres_rehearsal.py','check']], 'verify':[['tools/check_skills.py'],['-m','pytest','-q'],['companion_eval.py'],['tools/postgres_rehearsal.py','check'],['smoke_local.py']], 'browser':[['smoke_local.py','--browser']]}[command]
         for step in steps:
             print('+ python '+' '.join(step),flush=True)
             subprocess.run([sys.executable,*step],cwd=ROOT,env=env,check=True)

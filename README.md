@@ -2,9 +2,9 @@
 
 A private, synthetic-data application for an independent educational / nonclinical coaching venture. This is real source code, not a mockup or an implementation plan. It is **not authorized for public launch**, and no real services or payments are accepted. The name, prices and content are working defaults, not the founder's approved brand or legally reviewed offers.
 
-## Current V27 handoff
+## Current V28 handoff
 
-Start with [START_HERE.md](START_HERE.md) and paste [TURNKEY_PROMPT.md](TURNKEY_PROMPT.md) into Claude Code. The new owner launcher `python tools/turnkey.py setup --install` installs pinned direct dependencies in an isolated environment (with approval), verifies the product, and creates a private synthetic demo. `python tools/turnkey.py serve` starts it. See [V27 turnkey setup](docs/V27_TURNKEY.md) and [release acceptance](docs/RELEASE_ACCEPTANCE.md). Historical sections below describe earlier versions and developer workflows; they are not the default owner path.
+Start with [START_HERE.md](START_HERE.md) and paste [TURNKEY_PROMPT.md](TURNKEY_PROMPT.md) into Claude Code. The new owner launcher `python tools/turnkey.py setup --install` installs pinned direct dependencies in an isolated environment (with approval), verifies the product, and creates a private synthetic demo. `python tools/turnkey.py serve` starts it. See [V27 turnkey setup](docs/V27_TURNKEY.md) and [release acceptance](docs/RELEASE_ACCEPTANCE.md). V28 adds a generated PostgreSQL schema rehearsal, compatibility inventory and CI check plus expanded synthetic-address validation. The runtime remains SQLite; see [V28 database rehearsal](docs/V28_POSTGRES_REHEARSAL.md). Historical sections below describe earlier versions and developer workflows; they are not the default owner path.
 
 ## Run the application (Mac, Windows or Linux)
 

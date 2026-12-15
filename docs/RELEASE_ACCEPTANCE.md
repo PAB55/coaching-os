@@ -1,4 +1,4 @@
-# Release acceptance — V27
+# Release acceptance — V28
 
 The application is a verified **local synthetic** product. It is not a commercially finished SaaS. Production mode is intentionally disabled, not a configuration toggle to work around. The founder does not have a psychologist license; her business model cannot rely on acquiring one. A human session before access remains mandatory and must stay within independently reviewed nonclinical scope.
 
@@ -30,3 +30,5 @@ V25 includes a local emergency pause and a redacted provider configuration/conne
 V26 adds a private Linux staging runtime and unexecuted Docker CI configuration. Neither is a public deployment or a commercial gate approval. See `V26_PRIVATE_STAGING.md`.
 
 V27 adds a local setup orchestrator and owner prompt. Its redacted status receipt is not commercial approval. See `V27_TURNKEY.md`.
+
+V28 adds a PostgreSQL schema rehearsal and CI test configuration, not a runtime backend. Actual PostgreSQL execution and application transaction/concurrency migration remain open. The expanded synthetic address validation reduces accidental mixing of real contact records but is not a sensitive-data detector or privacy certification. See `V28_POSTGRES_REHEARSAL.md`.

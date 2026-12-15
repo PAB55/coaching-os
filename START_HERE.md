@@ -1,4 +1,4 @@
-# Start here — Coaching OS V27
+# Start here — Coaching OS V28
 
 **Give Claude Code the prompt in [`TURNKEY_PROMPT.md`](TURNKEY_PROMPT.md).** It guides setup and operation of the existing application. This is a private synthetic product, not a commercially authorized service. No provider accounts are required for the local setup. Do not enter real customer information.
 
@@ -42,7 +42,7 @@ Open this same directory in Claude Code. Ask it to read `CLAUDE.md` and `docs/RE
 The private destination is `https://github.com/PAB55/coaching-os`. If it is still empty, either import the accompanying Git bundle (instructions below) or use `docs/GITHUB_HANDOFF.md`. Do not use both as separate unrelated histories. Never force-push. If the remote has acquired any commits, stop and reconcile via a normal branch/PR.
 
 ```sh
-git clone -b main Coaching_OS_V27_Source.bundle coaching-os
+git clone -b main Coaching_OS_V28_Source.bundle coaching-os
 ```
 
 Use the bundle from the directory where it was downloaded; the ZIP is a separate alternative. After cloning, enter `coaching-os`, inspect the files, then run:
@@ -59,3 +59,7 @@ Use normal GitHub authentication. If `git ls-remote origin` reports any refs, do
 ## Optional private Linux staging
 
 Use `docs/V26_PRIVATE_STAGING.md` for the persistent service and optional Docker deployment. It is synthetic only and requires a dedicated private host. The normal owner demo remains the simplest way to explore on your own computer.
+
+## Database migration readiness (technical work for Claude)
+
+V28 includes a PostgreSQL schema rehearsal, schema-drift check and compatibility inventory. The existing product still uses SQLite. Claude should review [the migration runbook](docs/V28_POSTGRES_REHEARSAL.md) before any authorized infrastructure change. You do not need PostgreSQL to explore the local product.

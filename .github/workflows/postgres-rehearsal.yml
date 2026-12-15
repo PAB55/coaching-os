@@ -1,0 +1,44 @@
+name: PostgreSQL schema rehearsal
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fixture
+          POSTGRES_PASSWORD: disposable-fixture-only
+          POSTGRES_DB: coaching_fixture
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U fixture -d coaching_fixture"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - run: python tools/postgres_rehearsal.py check
+      - run: python tools/postgres_rehearsal.py inventory
+      - name: Rehearse disposable schema and constraints
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          PGUSER: fixture
+          PGPASSWORD: disposable-fixture-only
+          PGDATABASE: coaching_fixture
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -f deploy/postgres/rehearsal.sql
+          test "$(psql -X -Atc "SELECT count(*) FROM pg_namespace WHERE nspname='coaching_rehearsal'")" = 0

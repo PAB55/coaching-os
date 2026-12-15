@@ -1,4 +1,4 @@
-# Coaching OS — Claude Code project instructions (V27)
+# Coaching OS — Claude Code project instructions (V28)
 
 Continue the existing FastAPI/SQLite application. **Never replace it with a scaffold.** It is an implemented loopback-only, synthetic-data product; not a commercial release. The founder has a PsyD but no psychologist license. Her business must not depend on obtaining a license. Do not imply licensure, provide clinical services, collect health information, or guarantee liability protection. New York legal review of scope, credential wording, marketing, questionnaire, AI disclosures, crisis protocol, agreements, privacy and insurance is required before launch.
 
@@ -22,6 +22,10 @@ Continue the existing FastAPI/SQLite application. **Never replace it with a scaf
 - Never read real client records or secrets into Claude, expose the server publicly, disable permissions, enable production, send messages, charge customers or call external providers without explicit authorization and required independent review. Provider tests are synthetic only with separate test credentials and spend controls.
 - Preserve owner-only aggregate analytics; simulated funds are not income, current entitlement is not historical retention, and acquisition proxies are not causal CAC. All candidate prices/copy require review.
 - V22 growth queue previews up to 25 eligible opted-in leads in a current actionable stage for at least two days with no existing open task. Exact snapshot confirmation creates internal tasks, not messages. Stage-event deduplication, consent recheck, owner authentication and CSRF must remain. Confirmation also suppresses the legacy once-per-lead follow-up reminder to prevent a second task. Preserve this compatibility.
+
+## V28 database migration foundation
+
+Read `docs/V28_POSTGRES_REHEARSAL.md`. `python tools/postgres_rehearsal.py check` checks deterministic schema drift; `inventory` locates SQLite-specific code. The PostgreSQL CI workflow applies generated DDL and synthetic constraint fixtures in a rolled-back transaction. It has not been executed against a PostgreSQL server in the authoring environment. Runtime migration, concurrency validation, production identity, HTTPS, and independent review are still required. Do not deploy rehearsal SQL to a real database. The full backup, setup and staging checks now reject non-synthetic addresses in users, leads, outbox, suppression and campaign targets.
 
 ## Current priorities
 

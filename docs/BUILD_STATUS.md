@@ -146,3 +146,9 @@ Added Linux-only `staging.py`, with dedicated mode-0700 directory, mode-0600 fil
 
 ## V27 — turnkey owner handoff
 Added `tools/turnkey.py`, single paste-ready owner prompt, updated owner skill and guides. Isolated pinned-dependency setup, local verification, non-overwriting synthetic demo initialization, private credential file without printing passwords, source-match receipt, provider environment isolation and loopback-only launch. No production database migration, live provider calls, public hosting, fresh dependency download, independent legal/security/safety approval, or actual Claude runtime validation. See V27 runbook and verification.
+
+## V28 — database migration foundation and synthetic-data boundary
+- Added deterministic PostgreSQL DDL rehearsal from a new empty SQLite schema (65 tables, nine named indexes and two lead triggers). PostgreSQL 16 service CI runs synthetic booking, subscription, foreign key, identity, timestamp, binary data and trigger assertions inside a rollback-only transaction. Actual PostgreSQL execution is unverified in the authoring environment; the application remains SQLite.
+- Added source compatibility inventory and schema drift check to the owner verification command; no owner database, provider or external service is accessed by the generator.
+- Expanded backup, restore, turnkey setup and staging validation to check the five known email-bearing tables. Reject invalid or non-synthetic addresses without logging values; not a comprehensive real-data detector.
+- Updated owner and Claude handoffs. See V28_POSTGRES_REHEARSAL.md and V28_VERIFICATION.txt.

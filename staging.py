@@ -60,8 +60,8 @@ def validate(directory, *, full=True):
         c.execute('PRAGMA trusted_schema=OFF')
         if full:
             operations.validate(c)
-        if c.execute("SELECT 1 FROM users WHERE email NOT LIKE '%@example.test' LIMIT 1").fetchone():
-            raise ValueError('Non-synthetic account detected.')
+        else:
+            operations.assert_synthetic_addresses(c)
         row = c.execute("SELECT finished FROM operation_runs WHERE kind='local_reminders'").fetchone()
         return row[0] if row else None
 
@@ -81,10 +81,9 @@ def initialize(directory):
 
 
 def tick(a):
-    import business, intelligence
+    import business, intelligence, operations
     with a.db(True) as c:
-        if a.one(c,"SELECT 1 FROM users WHERE email NOT LIKE '%@example.test' LIMIT 1"):
-            raise ValueError('Non-synthetic account detected.')
+        operations.assert_synthetic_addresses(c)
         intelligence.prune(c, int(time.time()))
         # Only simulated local workflows, deliberately no Stripe or email adapter.
         return business.process(a,c)
