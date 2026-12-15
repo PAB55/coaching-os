@@ -1,4 +1,5 @@
 """Synthetic-only Stripe Billing. Invoice-backed short-lived entitlement, separate ledger."""
+import service_control
 from request_security import bounded_body, token_equal
 import os,time,re,secrets,hmac,asyncio
 from urllib.parse import parse_qs
@@ -60,8 +61,10 @@ def session_check(o,s):
     ident(s.get('id'),'cs_test_')
     if s.get('livemode') is not False or s.get('mode')!='subscription' or s.get('client_reference_id')!=o['id'] or s.get('currency')!='usd' or s.get('amount_total')!=o['amount'] or (o['session_id'] and s['id']!=o['session_id']):raise ValueError('Checkout mismatch.')
 
-def create(a,oid,base):
-    with a.db() as c:o=dict(order(c,oid))
+def create(a,oid,base,control_snapshot):
+    with a.db() as c:
+        if service_control.state(c)!=control_snapshot or service_control.paused(c):raise ValueError('Checkout availability changed.')
+        o=dict(order(c,oid))
     if o['status']!='pending' or o['cancel_requested']:raise ValueError('Checkout closed.')
     if o['session_id']:s=api('GET','checkout/sessions/'+o['session_id'])
     else:
@@ -71,9 +74,9 @@ def create(a,oid,base):
     with a.db(True) as c:
         r=order(c,oid);session_check(r,s)
         c.execute('UPDATE stripe_membership_orders SET session_id=? WHERE id=?',(s['id'],oid))
-        if r['cancel_requested']:raise_after=True
+        if r['cancel_requested'] or service_control.state(c)!=control_snapshot:raise_after=True
         else:raise_after=False
-    if raise_after:raise ValueError('Cancellation pending.')
+    if raise_after:raise ValueError('Cancellation pending or checkout availability changed.')
     return s
 
 def sub_check(o,s,sid,cid):
@@ -152,7 +155,7 @@ def register(a):
         with a.db() as c:
             u=a.auth(c,req);uid=u['id'];rows=a.allrows(c,'SELECT * FROM stripe_membership_orders '+('WHERE user_id=? ' if u['role']=='client' else '')+'ORDER BY created DESC',*([uid] if u['role']=='client' else []))
             invoices=a.allrows(c,'SELECT i.* FROM stripe_membership_invoices i JOIN stripe_membership_orders o ON o.id=i.order_id '+('WHERE o.user_id=? ' if u['role']=='client' else '')+'ORDER BY i.verified DESC',*([uid] if u['role']=='client' else []))
-            return a.page(req,c,'stripe_membership.html',rows=rows,invoices=invoices,enabled=enabled(),price=PRICE,ready=u['role']=='client' and onboarding.ready(c,uid) and cp.consent(a,c,uid),can_start=not owned(c,uid) or owned(c,uid)['status'] in ('expired','canceled','incomplete_expired'))
+            return a.page(req,c,'stripe_membership.html',rows=rows,invoices=invoices,enabled=enabled(),price=PRICE,ready=u['role']=='client' and onboarding.ready(c,uid) and cp.consent(a,c,uid),chat_paused=service_control.paused(c),can_start=not owned(c,uid) or owned(c,uid)['status'] in ('expired','canceled','incomplete_expired'))
     @a.app.post('/stripe-membership/{action}')
     async def act(req:Request,action:str):
         if action=='webhook':
@@ -196,6 +199,8 @@ def register(a):
                 if not r or not r['customer_id'] or not r['subscription_id']:a.fail(404,'No verified test customer.')
                 oid=r['id'];customer=ident(r['customer_id'],'cus_')
             elif action=='start':
+                if service_control.paused(c):a.fail(503,'New membership checkout temporarily paused.')
+                control_snapshot=service_control.state(c)
                 p=onboarding.context(c,uid)
                 if u['role']!='client' or u['region']!='NY' or not p or not cp.consent(a,c,uid) or f.get('confirm')!='yes' or f.get('amount')!=str(PRICE):a.fail(403,'Confirmed onboarding and billing consent required.')
                 r=owned(c,uid)
@@ -204,6 +209,9 @@ def register(a):
             elif action in ('refresh','retry','cancel'):
                 oid=f.get('order','');r=order(c,oid)
                 if not r or (u['role']=='client' and r['user_id']!=uid):a.fail(404,'Membership not found.')
+                if action=='retry':
+                    if service_control.paused(c):a.fail(503,'New checkout requests temporarily paused.')
+                    control_snapshot=service_control.state(c)
                 if action=='retry' and (u['role']!='client' or r['cancel_requested'] or not onboarding.ready(c,uid) or not cp.consent(a,c,uid)):a.fail(403,'Checkout unavailable.')
                 if action=='cancel':c.execute('UPDATE stripe_membership_orders SET cancel_requested=1,renew=0,generation=generation+1 WHERE id=?',(oid,))
             else:a.fail(404,'Unknown action.')
@@ -219,7 +227,7 @@ def register(a):
                     if not r or r['id']!=oid or r['customer_id']!=customer:a.fail(403,'Customer changed.')
                 return RedirectResponse(url,303)
             if action in ('start','retry'):
-                s=await asyncio.to_thread(create,a,oid,str(req.base_url).rstrip('/'))
+                s=await asyncio.to_thread(create,a,oid,str(req.base_url).rstrip('/'),control_snapshot)
                 if s.get('status')=='open':return RedirectResponse(checkout_url(s),303)
             await asyncio.to_thread(reconcile,a,oid)
         except (ValueError,httpx.HTTPError,KeyError,TypeError,AttributeError):return a.redirect('/stripe-membership','Not verified. Order retained for reconciliation; retry or contact owner.')

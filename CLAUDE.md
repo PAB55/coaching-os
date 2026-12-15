@@ -1,10 +1,10 @@
-# Coaching OS — Claude Code project instructions (V24)
+# Coaching OS — Claude Code project instructions (V25)
 
 Continue the existing FastAPI/SQLite application. **Never replace it with a scaffold.** It is an implemented loopback-only, synthetic-data product; not a commercial release. The founder has a PsyD but no psychologist license. Her business must not depend on obtaining a license. Do not imply licensure, provide clinical services, collect health information, or guarantee liability protection. New York legal review of scope, credential wording, marketing, questionnaire, AI disclosures, crisis protocol, agreements, privacy and insurance is required before launch.
 
 ## First actions
 
-- Begin with `START_HERE.md` and `docs/RELEASE_ACCEPTANCE.md`. V24 adds owner recurring availability, withdrawal without ID reuse, and a complete real-loopback synthetic customer-journey smoke. `python tools/coachctl.py demo` launches an isolated owner demo with all provider modes stripped. Do not confuse the verified local demo with a finished hosted commercial service.
+- Begin with `START_HERE.md` and `docs/RELEASE_ACCEPTANCE.md`. V25 adds the owner-controlled emergency chat pause, in-flight reply rejection, new membership checkout restrictions, and a redacted opt-in provider preflight. V24 scheduling and complete real-loopback synthetic customer journey remain. Read `docs/V25_LAUNCH_VALIDATION.md`. `python tools/coachctl.py demo` launches an isolated owner demo with all provider modes stripped. Do not confuse the verified local demo with a finished hosted commercial service.
 
 - Read `docs/CLAUDE_OWNER_GUIDE.md` for setup, `docs/BUILD_STATUS.md` for current features, `docs/COMPLIANCE.md` and `docs/ARCHITECTURE.md` for constraints. The original directive is a target, not completion evidence; historical handoffs are preserved in `docs/CLAUDE_HISTORY_V1_V21.md`.
 - Run `python tools/coachctl.py verify` on disposable synthetic fixtures before claiming verification. Use `python tools/coachctl.py quick` for V22-specific checks, or `python tools/coachctl.py browser` for optional real browser tests. Never report unexecuted tests as passed.

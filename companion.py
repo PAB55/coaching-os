@@ -2,6 +2,7 @@
 No live payments, no raw transcript storage, no clinical or relational generation.
 Keyword screening is NOT sufficient for a production safety protocol.
 """
+import service_control
 from request_security import bounded_body, token_equal
 import os,re,time,hmac,unicodedata,datetime,secrets,hashlib
 from urllib.parse import parse_qs
@@ -89,7 +90,7 @@ def register(a):
         # Bounded response history, raw user text never stored. No owner view of conversation.
         turns=a.allrows(c,'SELECT topic,reply FROM (SELECT id,topic,reply FROM companion_turns WHERE user_id=? AND created>=? ORDER BY id DESC LIMIT 12) ORDER BY id',uid,now-30*86400)
         used=a.scalar(c,'SELECT count FROM companion_usage WHERE user_id=? AND day=?',uid,day(now)) if a.one(c,'SELECT 1 FROM companion_usage WHERE user_id=? AND day=?',uid,day(now)) else 0
-        return a.page(req,c,'companion.html',disclaimer=DISCLAIMER,version=VERSION,price=PRICE,stripe_mode=stripe_membership.managed(c,uid),membership=m,active=active(m,now),intake=intake,ready=bool(intake),accepted=consent(a,c,uid),turns=turns,reply=reply,goals=planner.goals(c,uid),catalog=planner.CATALOG,windows=planner.WINDOWS,budgets=planner.BUDGETS,blockers=planner.BLOCKERS,selected=selected,remaining=max(0,LIMIT-used),memory=intelligence.state(c,uid),preference_fields=personalization.FIELDS,private_preferences=personalization.private(c,uid),effective_preferences=personalization.effective(c,uid,intake),thread_token=thread_token,thread_question=thread_question,thread_history=thread_history or [],bookmarks=continuity.entries(c,uid,now),bookmark_focuses=continuity.FOCUSES,generation=intelligence.enabled(),provider=os.getenv('COMPANION_PROVIDER_ENABLED')=='synthetic-only' and bool(os.getenv('COMPANION_OPENAI_API_KEY')) and bool(os.getenv('COMPANION_OPENAI_MODEL')))
+        return a.page(req,c,'companion.html',chat_paused=service_control.paused(c),disclaimer=DISCLAIMER,version=VERSION,price=PRICE,stripe_mode=stripe_membership.managed(c,uid),membership=m,active=active(m,now),intake=intake,ready=bool(intake),accepted=consent(a,c,uid),turns=turns,reply=reply,goals=planner.goals(c,uid),catalog=planner.CATALOG,windows=planner.WINDOWS,budgets=planner.BUDGETS,blockers=planner.BLOCKERS,selected=selected,remaining=max(0,LIMIT-used),memory=intelligence.state(c,uid),preference_fields=personalization.FIELDS,private_preferences=personalization.private(c,uid),effective_preferences=personalization.effective(c,uid,intake),thread_token=thread_token,thread_question=thread_question,thread_history=thread_history or [],bookmarks=continuity.entries(c,uid,now),bookmark_focuses=continuity.FOCUSES,generation=intelligence.enabled(),provider=os.getenv('COMPANION_PROVIDER_ENABLED')=='synthetic-only' and bool(os.getenv('COMPANION_OPENAI_API_KEY')) and bool(os.getenv('COMPANION_OPENAI_MODEL')))
     @a.app.get('/digital')
     def landing(req:Request):
         with a.db() as c:
@@ -146,6 +147,8 @@ def register(a):
                 gid=a.integer(g('goal')) if g('goal') else None
                 # Crisis response is available without payment/consent and never persisted to the user history.
                 if topic=='crisis':aggregate(c,now,topic);return render(req,c,u,CRISIS)
+                service_snapshot=service_control.state(c)
+                if service_snapshot[0]!='running':a.fail(503,'Companion chat is temporarily paused. Crisis resources and privacy controls remain available.')
                 if gid and not planner.lookup(c,uid,gid):a.fail(404,'Goal not found.')
                 if not onboarding.ready(c,uid) or not consent(a,c,uid) or not active(membership(a,c,uid),now):a.fail(403,'Completed confirmed intake, active demo membership and consent required.')
                 if u['region']!='NY':a.fail(403,'NY synthetic demo only.')
@@ -183,7 +186,9 @@ def register(a):
             with a.db(True) as c:
                 u=a.auth(c,req,'client')
                 if u['id']!=uid:a.fail(403,'Session changed.')
-                if topic in ('crisis','boundary'):aggregate(c,now,topic);return render(req,c,u,REPLIES[topic])
+                if topic=='crisis':aggregate(c,now,topic);return render(req,c,u,REPLIES[topic])
+                if service_control.state(c)!=service_snapshot:a.fail(409,'Companion availability changed; no reply was displayed. Reload and try again when available.')
+                if topic=='boundary':aggregate(c,now,topic);return render(req,c,u,REPLIES[topic])
                 if not onboarding.ready(c,uid) or not consent(a,c,uid) or not active(membership(a,c,uid),int(time.time())):a.fail(403,'Membership changed.')
                 # Contextual output is derived only from reviewed catalog and explicit user-owned state.
                 intake=onboarding.context(c,uid)
@@ -276,6 +281,7 @@ def register(a):
             u=a.auth(c,req,'owner' if action=='renew' else 'client');uid=u['id']
             if not token_equal(u['csrf'],g('csrf')):a.fail(403,'Invalid CSRF.')
             if action=='renew':
+                if service_control.paused(c):a.fail(503,'Simulated renewal paused; review billing obligations.')
                 uid=a.integer(g('id'));m=membership(a,c,uid)
                 if stripe_membership.managed(c,uid):a.fail(409,'Use Stripe test billing.')
                 if not m or not m['renew'] or active(m,now) or m['cycle']!=a.integer(g('cycle')) or not consent(a,c,uid) or not onboarding.ready(c,uid):a.fail(409,'Renewal unavailable or already processed.')
@@ -285,6 +291,7 @@ def register(a):
                 if g('adult')!='yes' or g('agree')!='yes' or g('version')!=VERSION:a.fail(400,'Adult synthetic consent required.')
                 c.execute('INSERT OR IGNORE INTO companion_consents VALUES(?,?,?)',(uid,VERSION,now))
             elif action=='subscribe':
+                if service_control.paused(c):a.fail(503,'New membership activation temporarily paused.')
                 if stripe_membership.managed(c,uid):a.fail(409,'Use Stripe test billing.')
                 if not onboarding.ready(c,uid) or not consent(a,c,uid) or g('confirm')!='yes':a.fail(403,'Explicit simulated recurring billing consent required.')
                 start(a,c,uid,now)

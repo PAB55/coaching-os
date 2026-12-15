@@ -1,4 +1,4 @@
-# Start here — Coaching OS V24
+# Start here — Coaching OS V25
 
 **Owner handoff:** a functioning, private, local synthetic application; not a hosted business or authorized clinical service. Start with the demo, not with a rewrite. No provider accounts are needed for local operation. Keep all actual customer data outside this build.
 
@@ -34,7 +34,7 @@ Open **http://127.0.0.1:8000**. The first start prints unique local synthetic lo
 | Owner / Learning programs | Draft educational lessons, preview and publish a synthetic version |
 | Owner / Business assistant | Preview educational copy and model profitability |
 | Owner / Business intelligence | Inspect aggregate synthetic payments and expenses |
-| Owner / Operations and Security | Review readiness and MFA; see recovery documentation |
+| Owner / Operations and Security | Review readiness and MFA; pause or resume companion chat using the owner password; see recovery documentation |
 
 For a credential-free automated demonstration of the complete onboarding journey without waiting for a scheduled appointment, run `python smoke_local.py` from a separate terminal. It uses a disposable database and simulated elapsed appointment time; it does **not** change your demo database or bypass access gates in the application.
 
@@ -47,7 +47,7 @@ Open this same directory in Claude Code. Ask it to read `CLAUDE.md` and `docs/RE
 The private destination is `https://github.com/PAB55/coaching-os`. If it is still empty, either import the accompanying Git bundle (instructions below) or use `docs/GITHUB_HANDOFF.md`. Do not use both as separate unrelated histories. Never force-push. If the remote has acquired any commits, stop and reconcile via a normal branch/PR.
 
 ```sh
-git clone -b main Coaching_OS_V24_Source.bundle coaching-os
+git clone -b main Coaching_OS_V25_Source.bundle coaching-os
 ```
 
 Use the bundle from the directory where it was downloaded; the ZIP is a separate alternative. After cloning, enter `coaching-os`, inspect the files, then run:
@@ -59,4 +59,4 @@ git ls-remote origin
 git push -u origin main
 ```
 
-Use normal GitHub authentication. If `git ls-remote origin` reports any refs, do not push this unrelated history. No actual credentials, database, or customer records belong in Git. See the release acceptance guide for what must happen before real customers can sign up.
+Use normal GitHub authentication. If `git ls-remote origin` reports any refs, do not push this unrelated history. No actual credentials, database, or customer records belong in Git. See the release acceptance guide for what must happen before real customers can sign up. For offline credential configuration status, run `python provider_preflight.py`; see `docs/V25_LAUNCH_VALIDATION.md` before any authorized external test.

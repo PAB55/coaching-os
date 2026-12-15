@@ -82,6 +82,9 @@ def record(c,kind,counts):
     c.execute('INSERT INTO operation_runs VALUES(?,?,?) ON CONFLICT(kind) DO UPDATE SET finished=excluded.finished,summary=excluded.summary',(kind,int(time.time()),json.dumps(counts,sort_keys=True)))
 
 def register(a):
+    import service_control
+    from request_security import bounded_body, token_equal
+    from urllib.parse import parse_qs
     @a.app.get('/readiness')
     def view(req:Request):
         with a.db() as c:
@@ -91,7 +94,22 @@ def register(a):
             counts=json.loads(last['summary']) if last else {}
             owners=a.scalar(c,"SELECT COUNT(*) FROM users WHERE role='owner'")
             mfa=a.scalar(c,"SELECT COUNT(*) FROM mfa JOIN users ON users.id=mfa.user_id WHERE role='owner' AND active=1")
-            return a.page(req,c,'readiness.html',health=health,age=age,counts=counts,owners=owners,mfa=mfa,restored=offline_restore(c),provider=providers_requested())
+            return a.page(req,c,'readiness.html',health=health,age=age,counts=counts,owners=owners,mfa=mfa,restored=offline_restore(c),provider=providers_requested(),chat_control=service_control.state(c))
+
+
+    @a.app.post('/readiness/chat-control')
+    async def chat_control(req:Request):
+        if req.headers.get('origin') and req.headers['origin']!=str(req.base_url).rstrip('/'):a.fail(403,'Invalid origin.')
+        if not req.headers.get('content-type','').startswith('application/x-www-form-urlencoded'):a.fail(415,'Invalid form.')
+        try:f={k:v[-1] for k,v in parse_qs((await bounded_body(req,2048)).decode(),max_num_fields=5).items()}
+        except (UnicodeError,ValueError):a.fail(400,'Invalid form.')
+        with a.db(True) as c:
+            u=a.auth(c,req,'owner')
+            if not token_equal(u['csrf'],f.get('csrf','')) or f.get('confirm')!='yes':a.fail(403,'Explicit confirmation required.')
+            if not a.verify(f.get('password',''),u['password']):a.fail(403,'Current password required.')
+            try:service_control.change(a,c,u,f.get('target'),f.get('revision'))
+            except ValueError as e:a.fail(409,str(e))
+        return a.redirect('/readiness','Chat control updated. Review existing billing obligations separately.')
 
 def cli(command,source,file,destination=None):
     if os.getenv('APP_ENV','sandbox')!='sandbox':raise ValueError('Sandbox only.')

@@ -143,3 +143,7 @@ Start with `docs/CLAUDE_OWNER_GUIDE.md`. The twelve project-local skills are bun
 
 ## V23 — private GitHub handoff and growth reporting
 See [GitHub handoff](docs/GITHUB_HANDOFF.md). Owner Growth now includes aggregate current-stage age bands and a rolling 30-day inquiry cohort, with incomplete-follow-up caveats. Staged-source audit and credential-free CI are included; no remote repository or GitHub Actions run has been created.
+
+## V25 — launch validation and emergency control
+
+Owner **Release readiness** now includes password-confirmed chat pause/resume with audited state and revision checks. During a pause, new chat, simulated membership activation/renewal and new/retry Stripe membership checkout are blocked. Temporary threads are invalidated; in-flight ordinary AI output is discarded if service revision changes. In-flight Stripe checkout responses crossing a revision change are retained for reconciliation without sending the external redirect. Crisis resources, private data controls, existing plans and billing cancellation/reconciliation remain accessible. Existing external subscriptions and previously opened sessions are not automatically cancelled. Run `python provider_preflight.py` for redacted configuration status (no network). Explicitly authorized per-provider probes are documented in `docs/V25_LAUNCH_VALIDATION.md`; none were executed against real providers in this release. Production stays locked. See `docs/V25_VERIFICATION.txt` for exact test coverage.

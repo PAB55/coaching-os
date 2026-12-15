@@ -1,0 +1,4 @@
+Coaching OS V25 verification
+Final full regression: 118 passed in 83.65s (0:01:23)
+Exit code: 0
+449/449 deterministic companion checks; 12/12 static skills checks. Actual local HTTP customer journey and emergency pause/resume passed. Provider probes were mock-tested only; offline configuration check reported no configured providers. No live transactions, browser navigation, deployment or independent legal/security/safety review.

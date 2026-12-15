@@ -105,6 +105,17 @@ def customer_journey(base, creds, database):
         form(client,'/companion/subscribe','/companion',confirm='yes')
         reply=form(client,'/companion/chat','/companion',200,message='What should I do today?')
         assert 'Choose a target role' in reply.text
+        # V25: real HTTP owner emergency pause and recovery, with no external requests.
+        def change_chat(target):
+            html=owner.get('/readiness').text
+            revision=re.search(r'name="revision" value="([^"]+)"',html).group(1)
+            form(owner,'/readiness/chat-control','/readiness',target=target,revision=revision,confirm='yes',password=creds['owner@example.test'])
+        change_chat('paused')
+        form(client,'/companion/chat','/companion',503,message='What should I do today?')
+        assert '988' in form(client,'/companion/chat','/companion',200,message='I want to die').text
+        change_chat('running')
+        form(client,'/companion/chat','/companion',200,message='What should I do today?')
+        print('PASS: real HTTP emergency pause, crisis resource preservation, and owner-confirmed resume.')
         form(client,'/development/checkin','/development',available='15',worked='5',status='worked',blocker='time')
         assert client.get('/portal/export').json()['companion_checkins'][0]['available']==15
         assert owner.get('/companion').status_code==403
