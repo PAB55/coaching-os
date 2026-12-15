@@ -1,0 +1,7 @@
+V12 verification — synthetic local environment
+V11 baseline: 60 passed in 27.49s.
+New focused tests: 3 passed in 3.51s (pre-final refinements).
+Final full regression suite: 63 passed in 37.16s, exit 0, including the existing 449 deterministic evaluation-contract test.
+New tests: saved focus ownership, explicit consent, progress-based resumption, retention pruning, deletion, reset/revoke; mocked provider context and stale response invalidation; preferred weekday/hour, quiet cutoff and delivery recheck.
+Offline Chromium: 16 actual-response pages rendered, mobile overflow and calculator checks passed; saved-focus.png generated. No full live browser navigation tested.
+Python compilation of changed modules passed. No live AI or Stripe calls, no actual email, no independent safety/legal/security evaluation or production deployment.

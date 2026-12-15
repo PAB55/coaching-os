@@ -1,0 +1,6 @@
+Coaching OS V24 — local verification
+Full regression suite: 112 passed in 91.79 seconds.
+Deterministic companion contract evaluation: 449/449 passed.
+Claude skills static validation: 12 passed.
+Actual loopback HTTP smoke: passed, including signup, access lock, booking, synthetic elapsed time, owner approval, client confirmation, consent, simulated membership, chat, check-in, privacy, withdrawal and revocation. Also verified owner analytics and role isolation.
+Demo launcher: mocked subprocess inspection passed (provider environment cleared, isolated synthetic path, loopback port selection). No actual external provider calls, new full browser navigation, production deployment, GitHub CI, real attendance, or independent legal/security/safety assessment.

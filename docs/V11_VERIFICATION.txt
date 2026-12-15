@@ -1,0 +1,8 @@
+V11 verification — local synthetic environment
+V10 regression baseline: 40 passed in 36.92s.
+Offline evaluation baseline: 389/449; final: 449/449 (same development fixtures).
+New targeted pytest suite: 20 passed in 1.58s (18 provider mock cases, offline contract suite, authenticated route test).
+Full regression suite: 60 passed in 34.58s.
+Python compilation: passed for changed modules and evaluation tools.
+Provider runner without explicit opt-in/configuration: refused, no output file or network call.
+No new browser renders; prior V10 previews retained and not represented as V11 screenshots. No live provider calls, actual Stripe payments, independent safety/quality review, production deployment or legal approval.

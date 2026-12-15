@@ -1,0 +1,26 @@
+# Release acceptance — V24
+
+The application is a verified **local synthetic** product. It is not a commercially finished SaaS. Production mode is intentionally disabled, not a configuration toggle to work around. The founder does not have a psychologist license; her business model cannot rely on acquiring one. A human session before access remains mandatory and must stay within independently reviewed nonclinical scope.
+
+## Local handoff gates
+
+- Source includes working website, CRM, scheduling, onboarding questionnaire, simulated billing and test adapters, companion, learning, development, analytics, privacy and recovery.
+- Reproduce the local regression suite, deterministic companion contract checks, static skills check and real loopback HTTP customer journey via `python tools/coachctl.py verify`.
+- Launch the owner demo using `python tools/coachctl.py demo`.
+- Optional device/browser verification: install Playwright separately, install Chromium, then `python tools/coachctl.py browser`. Record actual browser results; offline HTML renders are not end-to-end interaction tests.
+- GitHub: import the complete source into the private repository; review all files and confirm remote CI on the imported commit. Do not commit any database or credentials. This is an explicit separate acceptance gate.
+
+## Commercial launch gates (all remain open unless verified separately)
+
+| Gate | Required acceptance evidence |
+|---|---|
+| Product and legal scope | NY attorney-reviewed exact offers, questionnaire, AI design and disclosures, PsyD wording, advertising, billing terms, cancellation/refund policy, privacy and crisis response; review jurisdiction rules before expanding; signed scope decision; insurance confirmation. |
+| Companion quality and safety | Actual authorized synthetic provider calls, independent evaluation of realistic multi-turn scenarios, documented failures and remediations, safety incident workflow, verified data handling and appropriate vendor terms. The 449 development checks are not a safety certification. |
+| Payments | Execute actual Stripe test-mode intake and recurring subscription flows, signed webhook replay, reconciliation, renewal failure, dispute/refund and cancellation; provider receipts and entitlement checks; reviewed commercial pricing and terms. |
+| Email and appointments | Authorized synthetic delivery tests, suppression and opt-out verification, provider errors, reviewed meeting provider setup. Browser voice and manually linked meetings are not live voice AI or automatic conferencing. |
+| Public deployment | Implement production runtime, managed data/identity infrastructure, TLS, least privilege, secrets manager, secure cookies, authenticated webhooks, worker isolation and retry, limits and abuse monitoring, data retention/deletion and audit controls, migrations and disaster recovery. The current loopback-only SQLite deployment is not this architecture. |
+| Security and privacy | Independent security review, dependency checks, penetration tests, threat model and privacy review, recovery drill in production-like environment; remediate findings before release. |
+| Operations and economics | Owner approval of branding and actual pricing, refund/accounting rules, tested customer support, monitoring/alerts, cost budgets and financial reporting. Synthetic figures are not revenue. |
+| Go/no-go | Written owner approval and independent evidence for all gates. No real signup, payment, communication or production mode until the separate implementation and review are complete. |
+
+Provider tests require separately authorized test accounts and secrets held outside Git and Claude context. See the existing provider-specific runbooks and `/provider-validation` skill. Never represent missing tests as passed. This file is an acceptance checklist, not evidence of legal compliance or approval.

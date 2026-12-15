@@ -1,0 +1,6 @@
+V19 adaptive roadmap release verification
+Full regression: python -m pytest -q — 95 passed in 71.99s (one complete run).
+Includes 91 inherited tests and four new tests in tests/test_v19.py, with 449 inherited deterministic companion evaluation checks.
+New coverage: replan preserves completion records and original creation date; stale/replayed form rejection; 30-day review due and keep-plan behavior; invalid confirmation and insufficient budgets; completed goal rendering; account isolation; membership expiration; consent withdrawal and export/deletion.
+python smoke_local.py — PASS: real loopback HTTP health, authentication, role isolation, and host rejection; sandbox_preflight_passed true, production_ready false.
+No external provider calls, live payments, new browser runs, or independent legal/security/AI safety evaluation. The 30-day review is an in-app suggestion, not a scheduled external reminder. The deterministic scheduler adjusts outstanding due dates only on explicit client request. No claim of real AI conversational validation or commercial readiness.

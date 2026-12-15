@@ -1,0 +1,6 @@
+V20 business intelligence verification
+Full regression: python -m pytest -q — 98 passed in 86.00s, one complete run (95 inherited + 3 new). Inherited deterministic companion checks: 449.
+Targeted: python -m pytest -q tests/test_v20.py — 3 passed in 2.86s.
+New coverage: simulator product net and refunds, expenses and exclusion of future-dated costs, 30-day acquisition proxy, renewal intent vs current entitlement, expiry and activation cohorts, distinct Stripe test ledger and pending refunds, missing snapshot days, CSV output and role isolation.
+python smoke_local.py — PASS: fresh synthetic DB, pinned dependencies, preflight, actual loopback HTTP, owner analytics page and CSV, client rejection, authentication and host rejection. production_ready false.
+No actual AI, Stripe or other external provider calls, new browser tests, real accounting or independent safety/security/legal review. True event-based churn, LTV and attribution remain outstanding. No new stored data or schema changes. Production lock preserved.

@@ -1,0 +1,27 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data/
+*.sqlite*
+.env
+.env.*
+!.env.example
+
+*.cos
+.coaching-*
+
+# Local credentials, exports, archives and development tooling
+*.db
+*.db-*
+*.pem
+*.key
+*.p12
+*.pfx
+*.zip
+*.log
+*.pyc
+backups/
+secrets/
+exports/
+.claude/settings.local.json
+.DS_Store

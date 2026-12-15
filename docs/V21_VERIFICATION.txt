@@ -1,0 +1,6 @@
+V21 — owner operations decision assistant
+Full regression: python -m pytest -q — 102 passed in 75.76s (98 inherited + 4 new). Inherited suite includes 449 deterministic companion evaluation checks.
+Targeted: python -m pytest -q tests/test_v21.py — 4 passed in 3.36s.
+New tests: owner role/aggregate-only advice, private lead/task text exclusion, unknown topic handling, draft preview and explicit save, identical-draft deduplication, no campaign or outbox creation, CSRF and origin protection, integer-cent scenario calculation and break-even/invalid-input handling, evidence-based recommendation branches.
+Actual local HTTP: python smoke_local.py — PASS; fresh synthetic database, dependency pin/preflight checks, owner and client sign-in, owner assistant/analytics/CSV access, client rejection, marketing draft preview, scenario response, and host rejection. production_ready=false.
+No new live browser render, external provider call, live model inference, actual Stripe transaction, external communication, production deployment, or independent legal/security/safety review. Owner assistant is deterministic, fixed-topic and aggregate-based, not an LLM or autonomous business agent. No new schema. Candidate drafts are not legally approved marketing. Scenario estimates are assumptions, not forecasts. Production lock remains.

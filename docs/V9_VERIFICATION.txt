@@ -1,0 +1,5 @@
+V9 local verification
+Baseline: python -m pytest -q — 33 passed.
+Final: python -m pytest -q — 37 passed in 23.19s.
+python tests/render_preview.py previews — PASS: offline Chromium render, 14 pages, mobile overflow checks, calculator interaction; live browser navigation not tested. Minor billing period label correction followed render; not a new functional change.
+Actual Stripe and AI network calls: NOT performed. Provider responses mocked. Production lock unchanged.

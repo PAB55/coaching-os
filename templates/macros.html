@@ -1,0 +1,3 @@
+{% macro form(action,csrf,style='stack') %}<form method="post" action="/action/{{action}}" class="{{style}}"><input type="hidden" name="csrf" value="{{csrf}}">{{caller()}}</form>{% endmacro %}
+{% macro hidden(name,value) %}<input type="hidden" name="{{name}}" value="{{value}}">{% endmacro %}
+{% macro empty(message) %}<p class="muted">{{message}}</p>{% endmacro %}

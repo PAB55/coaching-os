@@ -1,0 +1,10 @@
+V13 verification — synthetic local environment
+Baseline V12 combined run timed out after 61 progress markers; no completed baseline result claimed.
+Final combined suite timed out after 56 progress markers; rerun in two disjoint batches:
+python -m pytest -q --ignore=tests/test_v7.py --ignore=tests/test_workflows.py
+56 passed in 30.28s
+python -m pytest -q tests/test_v7.py tests/test_workflows.py
+10 passed in 6.85s
+Total: 66/66 collected tests passed across both batches, including the existing 449-contract evaluation test. New tests: version lifecycle and progress isolation, owner/CSRF authorization (existing controls), stale revision rejection, content escaping, draft deletion, mobile manifest/assets and no-store.
+3 offline Chromium renders of real server responses at 1440px and 390px: learning-studio.png, learning-studio-mobile.png, mobile-client-nav.png. No horizontal overflow; key controls visible. Not full browser E2E or device installation.
+No actual model, payment, email or video calls. No production deployment, legal or independent safety validation. No service worker/offline mode.

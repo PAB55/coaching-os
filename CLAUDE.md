@@ -1,0 +1,29 @@
+# Coaching OS — Claude Code project instructions (V24)
+
+Continue the existing FastAPI/SQLite application. **Never replace it with a scaffold.** It is an implemented loopback-only, synthetic-data product; not a commercial release. The founder has a PsyD but no psychologist license. Her business must not depend on obtaining a license. Do not imply licensure, provide clinical services, collect health information, or guarantee liability protection. New York legal review of scope, credential wording, marketing, questionnaire, AI disclosures, crisis protocol, agreements, privacy and insurance is required before launch.
+
+## First actions
+
+- Begin with `START_HERE.md` and `docs/RELEASE_ACCEPTANCE.md`. V24 adds owner recurring availability, withdrawal without ID reuse, and a complete real-loopback synthetic customer-journey smoke. `python tools/coachctl.py demo` launches an isolated owner demo with all provider modes stripped. Do not confuse the verified local demo with a finished hosted commercial service.
+
+- Read `docs/CLAUDE_OWNER_GUIDE.md` for setup, `docs/BUILD_STATUS.md` for current features, `docs/COMPLIANCE.md` and `docs/ARCHITECTURE.md` for constraints. The original directive is a target, not completion evidence; historical handoffs are preserved in `docs/CLAUDE_HISTORY_V1_V21.md`.
+- Run `python tools/coachctl.py verify` on disposable synthetic fixtures before claiming verification. Use `python tools/coachctl.py quick` for V22-specific checks, or `python tools/coachctl.py browser` for optional real browser tests. Never report unexecuted tests as passed.
+- Project-local skills are in `.claude/skills/`. Use `/product-build` to continue implementation and `/verify-product` for reproducible validation. See the owner guide for all twelve. They require deliberate invocation; they do not grant permissions or replace server-side controls.
+
+## Invariants
+
+- Mandatory booked and attended human personalization session, owner-approved nonclinical questionnaire, client confirmation, AI consent, verified eligible membership and account isolation before companion access.
+- Preserve payment/provider test-mode separation, webhook verification, cancellation and consent revocation, request bounds, CSRF, role and session controls. Never unlock access via redirect alone.
+- AI must be warm, practical and honest about its identity; no diagnosis, treatment, simulated human friendship or dependency. Client-controlled structured memory and encrypted ephemeral conversation context; no raw database chat transcripts. Independently evaluate live conversation quality and safety before commercial use.
+- Never read real client records or secrets into Claude, expose the server publicly, disable permissions, enable production, send messages, charge customers or call external providers without explicit authorization and required independent review. Provider tests are synthetic only with separate test credentials and spend controls.
+- Preserve owner-only aggregate analytics; simulated funds are not income, current entitlement is not historical retention, and acquisition proxies are not causal CAC. All candidate prices/copy require review.
+- V22 growth queue previews up to 25 eligible opted-in leads in a current actionable stage for at least two days with no existing open task. Exact snapshot confirmation creates internal tasks, not messages. Stage-event deduplication, consent recheck, owner authentication and CSRF must remain. Confirmation also suppresses the legacy once-per-lead follow-up reminder to prevent a second task. Preserve this compatibility.
+
+## Current priorities
+
+Actual authorized synthetic AI/Stripe/email tests; independent held-out conversational quality and safety evaluation; real browser and device validation; production identity, TLS, database, monitored workers and security/privacy review; legally reviewed scope and insurance. Improve real-time voice, client-controlled memory, lifecycle analytics and growth without weakening gates. No credentials or launch approval are bundled.
+
+Implement working code and additive migrations, add negative and positive regression tests, record exact evidence and limitations in BUILD_STATUS and a versioned verification file. Keep the owner guide and skills current. Archive source only, not databases, secrets, caches or generated login credentials. Do not push or deploy without permission.
+
+## V23 GitHub and growth
+Read `docs/GITHUB_HANDOFF.md` for private repository import and branch/PR workflow. Never commit databases, private data or credentials. Run `python tools/repo_audit.py` after staging; it is a limited heuristic, not a privacy or security certification. Growth aging and recent inquiry cohorts use recorded events, not causal attribution or reconstructed history. No automatic outreach.

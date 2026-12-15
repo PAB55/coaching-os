@@ -1,0 +1,11 @@
+V7 verification — 2026-12-15
+Baseline V6: 25 passed in 14.50s
+
+Final regression suite:
+.............................                                            [100%]
+29 passed in 21.71s
+
+Final offline browser render:
+PASS: offline Chromium render, 12 pages, mobile overflow checks, calculator interaction; live browser navigation not tested.
+
+External model and payment calls: not performed. Production locked.

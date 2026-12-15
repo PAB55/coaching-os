@@ -1,0 +1,10 @@
+V10 verification — local synthetic environment
+Baseline: python -m pytest -q
+.....................................                                    [100%]
+37 passed in 23.68s
+Final: python -m pytest -q
+........................................                                 [100%]
+40 passed in 24.11s
+python tests/render_preview.py previews
+PASS: offline Chromium render, 15 pages, mobile overflow checks, calculator interaction; live browser navigation not tested.
+No actual provider calls, live browser navigation, commercial deployment, safety certification or legal approval.

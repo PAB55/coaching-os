@@ -1,0 +1,8 @@
+V18 — decision support and learning recommendations
+Final disjoint batches (actual pytest output):
+26 passed in 22.11s: python -m pytest -q tests/test_v14.py tests/test_courses_v13.py tests/test_business_extensions.py tests/test_v15.py tests/test_v16.py tests/test_v17.py
+44 passed in 25.05s: python -m pytest -q tests/test_companion.py tests/test_companion_eval.py tests/test_engagement.py tests/test_intelligence.py tests/test_onboarding.py tests/test_personalization.py tests/test_planner.py tests/test_v18.py
+21 passed in 21.05s: python -m pytest -q tests/test_stripe_intake.py tests/test_stripe_membership.py tests/test_v12.py tests/test_v7.py tests/test_workflows.py
+Total 91 passed (88 inherited + 3 new). Existing 449 deterministic checks remain covered. Initial targeted run found local variable shadowing and incorrect test assumptions about default synthetic goal; corrected and reran successfully (3 passed), then final full batches passed.
+New coverage: strategy ordering, overdue tasks, time fit, zero time, finished milestones, access/consent and expiry gates, enabled and disabled courses, course continuation and completion, cross-account isolation, read-only goal records, scope/crisis routing, and invalid query strategy.
+The new UI is verified through actual in-process HTTP route responses and template rendering, not live browser navigation. No live provider or payment transactions, no new screenshots. Recommendations are deterministic and limited to explicitly mapped built-in courses and existing enabled enrollments; not arbitrary decisions, clinical advice or a live AI quality evaluation. No new schema. Production remains locked.
