@@ -1,4 +1,4 @@
-# Coaching OS — Claude Code project instructions (V28)
+# Coaching OS — Claude Code project instructions (V29)
 
 Continue the existing FastAPI/SQLite application. **Never replace it with a scaffold.** It is an implemented loopback-only, synthetic-data product; not a commercial release. The founder has a PsyD but no psychologist license. Her business must not depend on obtaining a license. Do not imply licensure, provide clinical services, collect health information, or guarantee liability protection. New York legal review of scope, credential wording, marketing, questionnaire, AI disclosures, crisis protocol, agreements, privacy and insurance is required before launch.
 
@@ -12,7 +12,7 @@ Continue the existing FastAPI/SQLite application. **Never replace it with a scaf
 
 - Read `docs/CLAUDE_OWNER_GUIDE.md` for setup, `docs/BUILD_STATUS.md` for current features, `docs/COMPLIANCE.md` and `docs/ARCHITECTURE.md` for constraints. The original directive is a target, not completion evidence; historical handoffs are preserved in `docs/CLAUDE_HISTORY_V1_V21.md`.
 - Run `python tools/coachctl.py verify` on disposable synthetic fixtures before claiming verification. Use `python tools/coachctl.py quick` for V22-specific checks, or `python tools/coachctl.py browser` for optional real browser tests. Never report unexecuted tests as passed.
-- Project-local skills are in `.claude/skills/`. Use `/product-build` to continue implementation and `/verify-product` for reproducible validation. See the owner guide for all twelve. They require deliberate invocation; they do not grant permissions or replace server-side controls.
+- Project-local skills are in `.claude/skills/`. Use `/technology` for implementation and verification, `/clients` for client workflows, and `/business` for business operations. Select automatically when relevant; the 12 detailed playbooks remain in docs/claude-playbooks. They do not grant permissions or replace server-side controls.
 
 ## Invariants
 
@@ -26,6 +26,10 @@ Continue the existing FastAPI/SQLite application. **Never replace it with a scaf
 ## V28 database migration foundation
 
 Read `docs/V28_POSTGRES_REHEARSAL.md`. `python tools/postgres_rehearsal.py check` checks deterministic schema drift; `inventory` locates SQLite-specific code. The PostgreSQL CI workflow applies generated DDL and synthetic constraint fixtures in a rolled-back transaction. It has not been executed against a PostgreSQL server in the authoring environment. Runtime migration, concurrency validation, production identity, HTTPS, and independent review are still required. Do not deploy rehearsal SQL to a real database. The full backup, setup and staging checks now reject non-synthetic addresses in users, leads, outbox, suppression and campaign targets.
+
+## V29 shared booking migration
+
+Read `docs/V29_BOOKING_MIGRATION.md`. The actual SQLite booking path now shares a fixed SQL catalog and transaction-aware business logic with a disposable PostgreSQL rehearsal. CI is configured for real competing connections; actual PostgreSQL execution is not yet verified. Preserve the current SQLite write transaction and do not route production traffic to the rehearsal.
 
 ## Current priorities
 

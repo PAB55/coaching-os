@@ -42,3 +42,10 @@ jobs:
         run: |
           psql -X -v ON_ERROR_STOP=1 -f deploy/postgres/rehearsal.sql
           test "$(psql -X -Atc "SELECT count(*) FROM pg_namespace WHERE nspname='coaching_rehearsal'")" = 0
+      - name: Install rehearsal-only PostgreSQL driver
+        run: python -m pip install 'psycopg[binary]==3.2.9'
+      - name: Execute shared booking code with concurrent PostgreSQL transactions
+        env:
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+          COACH_POSTGRES_REHEARSAL: disposable-fixture-only
+        run: python tools/postgres_booking_rehearsal.py

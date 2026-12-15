@@ -152,3 +152,8 @@ Added `tools/turnkey.py`, single paste-ready owner prompt, updated owner skill a
 - Added source compatibility inventory and schema drift check to the owner verification command; no owner database, provider or external service is accessed by the generator.
 - Expanded backup, restore, turnkey setup and staging validation to check the five known email-bearing tables. Reject invalid or non-synthetic addresses without logging values; not a comprehensive real-data detector.
 - Updated owner and Claude handoffs. See V28_POSTGRES_REHEARSAL.md and V28_VERIFICATION.txt.
+
+## V29 — first shared database runtime slice
+Shared private-session and lead discovery booking service with fixed SQLite/PostgreSQL-rehearsal statements, generated ID handling and transaction-scoped advisory lock for disposable PostgreSQL concurrency tests. The SQLite HTTP path uses the shared service. New tests cover overlap, last-credit races, checkout holds and atomic rollback. PostgreSQL CI is configured, not yet executed; no backend switch, public deployment or real data migration. See V29_BOOKING_MIGRATION.md.
+
+V29 owner handoff consolidation: three auto-selectable Claude Code skills (`business`, `clients`, `technology`) route to twelve retained playbooks. Static routing and all relative references validated; actual Claude runtime discovery remains untested. Recommended deployment is a single managed PostgreSQL instance with the app and worker on Render after runtime migration and launch gates. Stripe remains authoritative for payments and subscriptions; application storage holds booking, consent, access and minimal reconciliation state, not card details. No services provisioned.

@@ -1,9 +1,3 @@
----
-name: local-demo
-description: Guide first-time local application setup.
-disable-model-invocation: true
----
-
 # Local Demo
 
 Read current repository instructions. Use synthetic data only. Preserve attended human onboarding, approved and confirmed profile, AI consent, membership, account isolation and the local-only release lock. No real client data, secret disclosure or automatic external actions.

@@ -176,24 +176,8 @@ def open_slots(c,kind):
     return [s for s in allrows(c,"SELECT s.* FROM slots s WHERE s.closed=0 AND kind=? AND starts>? AND NOT EXISTS(SELECT 1 FROM appointments a JOIN slots b ON b.id=a.slot_id WHERE a.status!='cancelled' AND b.starts<s.ends AND b.ends>s.starts) ORDER BY starts",kind,datetime.now(timezone.utc).isoformat()) if not stripe_intake.hold_conflict(c,s)]
 
 def book(c,slot_id,u=None,lead=None,purchase=None):
-    s=getrow(c,'slots',slot_id)
-    if s['closed'] or s['starts']<=datetime.now(timezone.utc).isoformat():fail(409,'Slot is closed or has passed.')
-    if s['kind']!=('session' if u else 'discovery'):fail(400,'Wrong slot type.')
-    if one(c,"SELECT 1 FROM appointments WHERE slot_id=? AND status!='cancelled'",slot_id):fail(409,'That slot is no longer available.')
-    import stripe_intake
-    if stripe_intake.hold_conflict(c,s):fail(409,'Slot held for test checkout.')
-    # Prevent overlap even across different slot kinds.
-    if one(c,"SELECT 1 FROM appointments a JOIN slots s ON s.id=a.slot_id WHERE a.status!='cancelled' AND s.starts<? AND s.ends>?",s['ends'],s['starts']):fail(409,'Schedule conflict.')
-    if u:
-        if not one(c,'SELECT 1 FROM acceptances WHERE user_id=? AND version=(SELECT MAX(version) FROM agreements)',u['id']):fail(403,'Accept the current agreement first.')
-        p=getrow(c,'purchases',purchase)
-        if p['user_id']!=u['id'] or not balance(c,purchase):fail(403,'No available credits.')
-    else:
-        if one(c,"SELECT 1 FROM appointments WHERE lead_id=? AND status='booked'",lead['id']):fail(409,'Lead already has a booking.')
-    aid=c.execute("INSERT INTO appointments(user_id,lead_id,slot_id,purchase_id,status) VALUES(?,?,?,?,'booked')",(u['id'] if u else None,lead['id'] if lead else None,slot_id,purchase)).lastrowid
-    job(c,(u or lead)['email'],'appointment','A synthetic appointment was scheduled.',f'appointment:{aid}')
-    if lead:c.execute("UPDATE leads SET stage='discovery_booked' WHERE id=?",(lead['id'],))
-    return aid
+    from booking_store import BookingStore, book as shared_book
+    return shared_book(BookingStore(c,'sqlite'),slot_id,u=u,lead=lead,purchase=purchase)
 
 def payment_event(c,checkout_id,signature):
     expected=hmac.new(setting(c,'webhook_key').encode(),checkout_id.encode(),hashlib.sha256).hexdigest()

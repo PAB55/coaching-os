@@ -1,0 +1,8 @@
+V29 verification (local synthetic environment)
+- 14 inherited targeted tests passed; 5 new booking tests passed.
+- Full application regression suite: 139 passed in 160.73 seconds.
+- Deterministic companion evaluation: 449/449 passed.
+- Generated PostgreSQL schema check: 65 tables, 9 indexes, 2 triggers; actual PostgreSQL execution not run.
+- Real loopback HTTP smoke: passed authentication, role isolation, analytics, emergency pause/resume and complete synthetic customer journey.
+- After the regression run started, owner documentation and skill routing were consolidated. Static skill check rerun on final source: 3 active skills and 12 supporting playbooks validated. No app runtime code changed in that consolidation. Full suite was not rerun after this documentation/tooling change.
+- No actual Claude Code skill discovery, live providers, production deployment, independent legal/safety/security assessments, or real customer records. Production remains locked. PostgreSQL adapter covers booking rehearsal only.

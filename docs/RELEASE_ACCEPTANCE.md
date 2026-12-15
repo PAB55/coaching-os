@@ -1,4 +1,4 @@
-# Release acceptance — V28
+# Release acceptance — V29
 
 The application is a verified **local synthetic** product. It is not a commercially finished SaaS. Production mode is intentionally disabled, not a configuration toggle to work around. The founder does not have a psychologist license; her business model cannot rely on acquiring one. A human session before access remains mandatory and must stay within independently reviewed nonclinical scope.
 
@@ -23,7 +23,7 @@ The application is a verified **local synthetic** product. It is not a commercia
 | Operations and economics | Owner approval of branding and actual pricing, refund/accounting rules, tested customer support, monitoring/alerts, cost budgets and financial reporting. Synthetic figures are not revenue. |
 | Go/no-go | Written owner approval and independent evidence for all gates. No real signup, payment, communication or production mode until the separate implementation and review are complete. |
 
-Provider tests require separately authorized test accounts and secrets held outside Git and Claude context. See the existing provider-specific runbooks and `/provider-validation` skill. Never represent missing tests as passed. This file is an acceptance checklist, not evidence of legal compliance or approval.
+Provider tests require separately authorized test accounts and secrets held outside Git and Claude context. See the existing provider-specific runbooks and `/technology` (provider-validation playbook) skill. Never represent missing tests as passed. This file is an acceptance checklist, not evidence of legal compliance or approval.
 
 V25 includes a local emergency pause and a redacted provider configuration/connectivity tool. Neither grants launch approval. See `V25_LAUNCH_VALIDATION.md`; existing Stripe billing and previously opened sessions are not automatically cancelled by a pause.
 
@@ -32,3 +32,5 @@ V26 adds a private Linux staging runtime and unexecuted Docker CI configuration.
 V27 adds a local setup orchestrator and owner prompt. Its redacted status receipt is not commercial approval. See `V27_TURNKEY.md`.
 
 V28 adds a PostgreSQL schema rehearsal and CI test configuration, not a runtime backend. Actual PostgreSQL execution and application transaction/concurrency migration remain open. The expanded synthetic address validation reduces accidental mixing of real contact records but is not a sensitive-data detector or privacy certification. See `V28_POSTGRES_REHEARSAL.md`.
+
+V29 shares actual appointment booking code with a PostgreSQL rehearsal and adds competing-writer tests. The app remains SQLite-only; cross-operation PostgreSQL concurrency, full backend migration and actual PostgreSQL CI evidence remain required. See `V29_BOOKING_MIGRATION.md`.

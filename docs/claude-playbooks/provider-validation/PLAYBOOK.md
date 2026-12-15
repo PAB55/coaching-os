@@ -1,9 +1,3 @@
----
-name: provider-validation
-description: Prepare explicitly authorized synthetic AI, payment and communications tests.
-disable-model-invocation: true
----
-
 # Provider Validation
 
 Read current repository instructions. Use synthetic data only. Preserve attended human onboarding, approved and confirmed profile, AI consent, membership, account isolation and the local-only release lock. No real client data, secret disclosure or automatic external actions.

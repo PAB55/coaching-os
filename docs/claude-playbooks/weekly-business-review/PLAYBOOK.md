@@ -1,9 +1,3 @@
----
-name: weekly-business-review
-description: Interpret aggregate subscriber economics and plan weekly owner priorities.
-disable-model-invocation: true
----
-
 # Weekly Business Review
 
 Read current repository instructions. Use synthetic data only. Preserve attended human onboarding, approved and confirmed profile, AI consent, membership, account isolation and the local-only release lock. No real client data, secret disclosure or automatic external actions.

@@ -1,9 +1,3 @@
----
-name: companion-quality
-description: Improve conversational warmth, practical usefulness and nonclinical safety.
-disable-model-invocation: true
----
-
 # Companion Quality
 
 Read current repository instructions. Use synthetic data only. Preserve attended human onboarding, approved and confirmed profile, AI consent, membership, account isolation and the local-only release lock. No real client data, secret disclosure or automatic external actions.

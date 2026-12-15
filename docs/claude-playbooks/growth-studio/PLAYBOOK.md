@@ -1,9 +1,3 @@
----
-name: growth-studio
-description: Prepare measurable acquisition experiments and owner-reviewed follow-up tasks.
-disable-model-invocation: true
----
-
 # Growth Studio
 
 Read current repository instructions. Use synthetic data only. Preserve attended human onboarding, approved and confirmed profile, AI consent, membership, account isolation and the local-only release lock. No real client data, secret disclosure or automatic external actions.
