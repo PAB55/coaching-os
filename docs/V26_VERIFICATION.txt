@@ -1,0 +1,13 @@
+V26 verification — private synthetic staging only
+....                                                                     [100%]
+4 passed in 41.84s
+........................................................................ [ 59%]
+..................................................                       [100%]
+122 passed in 132.88s (0:02:12)
+Companion deterministic checks:
+449 / 449
+Local HTTP smoke:
+PASS: real loopback HTTP health, authentication, role isolation, owner analytics, CSV, assistant preview and scenario, growth review page, and host rejection.
+PASS: real HTTP emergency pause, crisis resource preservation, and owner-confirmed resume.
+PASS: real HTTP customer signup, locked access, booking, synthetic elapsed time, owner approval, client confirmation, consent, simulated subscription, chat, check-in, privacy, withdrawal and access revocation.
+12 Claude skills statically validated. Docker Compose and workflow YAML parsed locally; no Docker engine available; no container run or GitHub CI executed. No public deployment, external providers, real client data, legal/safety/security approval. Source audit is limited. Git history from V25 retained.

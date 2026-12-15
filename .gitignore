@@ -25,3 +25,7 @@ secrets/
 exports/
 .claude/settings.local.json
 .DS_Store
+
+# Private staging runtime (must remain outside source control)
+demo-credentials.json
+runtime.lock

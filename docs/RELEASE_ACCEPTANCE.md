@@ -1,4 +1,4 @@
-# Release acceptance — V25
+# Release acceptance — V26
 
 The application is a verified **local synthetic** product. It is not a commercially finished SaaS. Production mode is intentionally disabled, not a configuration toggle to work around. The founder does not have a psychologist license; her business model cannot rely on acquiring one. A human session before access remains mandatory and must stay within independently reviewed nonclinical scope.
 
@@ -26,3 +26,5 @@ The application is a verified **local synthetic** product. It is not a commercia
 Provider tests require separately authorized test accounts and secrets held outside Git and Claude context. See the existing provider-specific runbooks and `/provider-validation` skill. Never represent missing tests as passed. This file is an acceptance checklist, not evidence of legal compliance or approval.
 
 V25 includes a local emergency pause and a redacted provider configuration/connectivity tool. Neither grants launch approval. See `V25_LAUNCH_VALIDATION.md`; existing Stripe billing and previously opened sessions are not automatically cancelled by a pause.
+
+V26 adds a private Linux staging runtime and unexecuted Docker CI configuration. Neither is a public deployment or a commercial gate approval. See `V26_PRIVATE_STAGING.md`.

@@ -1,0 +1,31 @@
+# Linux Docker Engine only; private loopback staging, not public hosting.
+services:
+  staging:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    network_mode: host
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp:rw,noexec,nosuid,size=32m']
+    volumes:
+      - staging-data:/var/lib/coaching
+    environment:
+      APP_ENV: sandbox
+      PYTHONDONTWRITEBYTECODE: '1'
+      PYTHONUNBUFFERED: '1'
+    command: ['serve', '--directory', '/var/lib/coaching']
+    healthcheck:
+      test: ['CMD', 'python', 'staging.py', 'check', '--directory', '/var/lib/coaching']
+      interval: 30s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 30s
+    pids_limit: 128
+    mem_limit: 512m
+volumes:
+  staging-data:

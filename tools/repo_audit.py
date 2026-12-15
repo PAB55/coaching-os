@@ -4,7 +4,7 @@ import subprocess
 from pathlib import PurePosixPath
 
 ALLOWED={'.py','.sql','.md','.html','.css','.js','.json','.txt','.yml','.yaml','.png','.svg','.webmanifest'}
-BLOCKED_PARTS={'.git','.venv','venv','data','__pycache__','.pytest_cache','node_modules','backups','secrets','exports','settings.local.json'}
+BLOCKED_PARTS={'.git','.venv','venv','data','__pycache__','.pytest_cache','node_modules','backups','secrets','exports','settings.local.json','demo-credentials.json','runtime.lock'}
 PATTERNS=[
     re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----'),
     re.compile(rb'(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}'),
@@ -20,7 +20,7 @@ def inspect(path, blob, mode='100644'):
     p=PurePosixPath(path)
     if mode not in ('100644','100755') or any(x.lower() in BLOCKED_PARTS for x in p.parts):
         return 'non-source path or unsafe file mode'
-    if p.name not in ('.env.example','.gitignore') and (p.name.startswith('.env') or p.suffix.lower() not in ALLOWED):
+    if p.name not in ('.env.example','.gitignore','.dockerignore','Dockerfile') and (p.name.startswith('.env') or p.suffix.lower() not in ALLOWED):
         return 'not an allowed source/documentation file'
     if blob.startswith(b'SQLite format 3\x00') or blob.startswith(b'PK\x03\x04'):
         return 'database or archive payload'

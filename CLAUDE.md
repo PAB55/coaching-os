@@ -1,8 +1,10 @@
-# Coaching OS — Claude Code project instructions (V25)
+# Coaching OS — Claude Code project instructions (V26)
 
 Continue the existing FastAPI/SQLite application. **Never replace it with a scaffold.** It is an implemented loopback-only, synthetic-data product; not a commercial release. The founder has a PsyD but no psychologist license. Her business must not depend on obtaining a license. Do not imply licensure, provide clinical services, collect health information, or guarantee liability protection. New York legal review of scope, credential wording, marketing, questionnaire, AI disclosures, crisis protocol, agreements, privacy and insurance is required before launch.
 
 ## First actions
+
+- V26 implements private Linux staging with automatic local background processing, a persistent restricted data directory, exclusive runtime lock and health probe. Read `docs/V26_PRIVATE_STAGING.md` before running the service or container. This is not public deployment; do not expose it to a public proxy or real customers. Docker CI is configured, not yet verified.
 
 - Begin with `START_HERE.md` and `docs/RELEASE_ACCEPTANCE.md`. V25 adds the owner-controlled emergency chat pause, in-flight reply rejection, new membership checkout restrictions, and a redacted opt-in provider preflight. V24 scheduling and complete real-loopback synthetic customer journey remain. Read `docs/V25_LAUNCH_VALIDATION.md`. `python tools/coachctl.py demo` launches an isolated owner demo with all provider modes stripped. Do not confuse the verified local demo with a finished hosted commercial service.
 

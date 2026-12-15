@@ -1,0 +1,10 @@
+**
+!requirements.txt
+!*.py
+!*.sql
+!templates/
+!templates/**
+!static/
+!static/**
+!deploy/
+!deploy/Dockerfile

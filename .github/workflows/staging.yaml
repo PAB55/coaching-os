@@ -1,0 +1,24 @@
+name: Private staging container smoke
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker compose -p coaching-ci -f deploy/compose.yaml build
+      - run: docker compose -p coaching-ci -f deploy/compose.yaml run --rm --no-deps staging init --directory /var/lib/coaching
+      - run: docker compose -p coaching-ci -f deploy/compose.yaml up -d --wait --wait-timeout 90
+      - run: docker compose -p coaching-ci -f deploy/compose.yaml exec -T staging python staging.py check --directory /var/lib/coaching
+      - run: curl --fail --silent --show-error http://127.0.0.1:8000/health
+      - run: docker compose -p coaching-ci -f deploy/compose.yaml restart staging
+      - run: docker compose -p coaching-ci -f deploy/compose.yaml up -d --wait --wait-timeout 90
+      - run: docker compose -p coaching-ci -f deploy/compose.yaml exec -T staging python staging.py check --directory /var/lib/coaching
+      - if: always()
+        run: docker compose -p coaching-ci -f deploy/compose.yaml down -v
