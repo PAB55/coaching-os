@@ -1,4 +1,4 @@
-# Release acceptance — V26
+# Release acceptance — V27
 
 The application is a verified **local synthetic** product. It is not a commercially finished SaaS. Production mode is intentionally disabled, not a configuration toggle to work around. The founder does not have a psychologist license; her business model cannot rely on acquiring one. A human session before access remains mandatory and must stay within independently reviewed nonclinical scope.
 
@@ -6,7 +6,7 @@ The application is a verified **local synthetic** product. It is not a commercia
 
 - Source includes working website, CRM, scheduling, onboarding questionnaire, simulated billing and test adapters, companion, learning, development, analytics, privacy and recovery.
 - Reproduce the local regression suite, deterministic companion contract checks, static skills check and real loopback HTTP customer journey via `python tools/coachctl.py verify`.
-- Launch the owner demo using `python tools/coachctl.py demo`.
+- Launch the owner demo using the V27 turnkey setup and serve commands in `START_HERE.md`.
 - Optional device/browser verification: install Playwright separately, install Chromium, then `python tools/coachctl.py browser`. Record actual browser results; offline HTML renders are not end-to-end interaction tests.
 - GitHub: import the complete source into the private repository; review all files and confirm remote CI on the imported commit. Do not commit any database or credentials. This is an explicit separate acceptance gate.
 
@@ -28,3 +28,5 @@ Provider tests require separately authorized test accounts and secrets held outs
 V25 includes a local emergency pause and a redacted provider configuration/connectivity tool. Neither grants launch approval. See `V25_LAUNCH_VALIDATION.md`; existing Stripe billing and previously opened sessions are not automatically cancelled by a pause.
 
 V26 adds a private Linux staging runtime and unexecuted Docker CI configuration. Neither is a public deployment or a commercial gate approval. See `V26_PRIVATE_STAGING.md`.
+
+V27 adds a local setup orchestrator and owner prompt. Its redacted status receipt is not commercial approval. See `V27_TURNKEY.md`.

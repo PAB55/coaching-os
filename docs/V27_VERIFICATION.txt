@@ -1,0 +1,9 @@
+V27 turnkey handoff verification — 2026-12-15
+Executed: python tools/turnkey.py setup --current-python (existing pinned Python 3.13.5 environment).
+Exit status: 0. Pinned dependencies verified. Full suite: 126 passed in 148.64 seconds.
+Companion deterministic checks: 449/449. Static Claude skills: 12/12.
+Real loopback HTTP health, authentication, role isolation, owner analytics, CSV, assistant preview and scenario, growth review page, and host rejection: passed.
+Real HTTP emergency pause, crisis resource preservation and owner-confirmed resume: passed.
+Real HTTP customer signup, locked access, booking, synthetic elapsed time, owner approval, client confirmation, consent, simulated subscription, chat, check-in, privacy, withdrawal and access revocation: passed.
+Four V27 tests cover environment isolation and source digest, failure receipt, actual idempotent/private demo initialization, and actual loopback service/lock/host checks. The initial assertion for inherited POSIX setgid directory flags was corrected to check actual permission bits; final full run passed.
+Fresh dependency installation, macOS/Windows execution, Claude runtime discovery, public hosting, live external providers and independent safety/legal/security approvals were not tested. No production database migration or remote push performed. Owner demo is synthetic only. The archived verification note is added after the run; each owner's setup generates a new source-matched local receipt. No local credential file, database or setup-status receipt included in the source archive.

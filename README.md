@@ -2,13 +2,13 @@
 
 A private, synthetic-data application for an independent educational / nonclinical coaching venture. This is real source code, not a mockup or an implementation plan. It is **not authorized for public launch**, and no real services or payments are accepted. The name, prices and content are working defaults, not the founder's approved brand or legally reviewed offers.
 
-## Current V24 handoff
+## Current V27 handoff
 
-Start with [START_HERE.md](START_HERE.md). For an isolated owner demo, install the pinned dependencies and run `python tools/coachctl.py demo`. V24 adds weekly recurring availability, safe withdrawal of unbooked slots, and a full customer-journey loopback HTTP check. See [release acceptance](docs/RELEASE_ACCEPTANCE.md) for required external work. Historical version sections below describe their original status, not the latest feature inventory.
+Start with [START_HERE.md](START_HERE.md) and paste [TURNKEY_PROMPT.md](TURNKEY_PROMPT.md) into Claude Code. The new owner launcher `python tools/turnkey.py setup --install` installs pinned direct dependencies in an isolated environment (with approval), verifies the product, and creates a private synthetic demo. `python tools/turnkey.py serve` starts it. See [V27 turnkey setup](docs/V27_TURNKEY.md) and [release acceptance](docs/RELEASE_ACCEPTANCE.md). Historical sections below describe earlier versions and developer workflows; they are not the default owner path.
 
 ## Run the application (Mac, Windows or Linux)
 
-Python 3.11+ is recommended; verified here with Python 3.13.5. From the extracted `coaching-os` folder:
+Python 3.13 is required for the V27 owner setup; verified here with Python 3.13.5. The following older commands are for developers only. From the extracted `coaching-os` folder:
 
 ```sh
 python -m venv .venv

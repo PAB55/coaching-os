@@ -1,8 +1,10 @@
-# Coaching OS — Claude Code project instructions (V26)
+# Coaching OS — Claude Code project instructions (V27)
 
 Continue the existing FastAPI/SQLite application. **Never replace it with a scaffold.** It is an implemented loopback-only, synthetic-data product; not a commercial release. The founder has a PsyD but no psychologist license. Her business must not depend on obtaining a license. Do not imply licensure, provide clinical services, collect health information, or guarantee liability protection. New York legal review of scope, credential wording, marketing, questionnaire, AI disclosures, crisis protocol, agreements, privacy and insurance is required before launch.
 
 ## First actions
+
+- When the owner pastes `TURNKEY_PROMPT.md`, use `tools/turnkey.py setup --install` (after permission to download), `status`, then `serve`. See `docs/V27_TURNKEY.md`. Do not inspect `.coaching-turnkey/demo-credentials.json` or its database. The owner reads her own local passwords. This is an isolated synthetic demo with no public launch or external services. Never report a skipped, failed or stale setup as verified.
 
 - V26 implements private Linux staging with automatic local background processing, a persistent restricted data directory, exclusive runtime lock and health probe. Read `docs/V26_PRIVATE_STAGING.md` before running the service or container. This is not public deployment; do not expose it to a public proxy or real customers. Docker CI is configured, not yet verified.
 

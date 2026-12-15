@@ -4,12 +4,7 @@ This is an existing local web application, not a Claude artifact or hosted SaaS.
 
 ## Start here
 
-The short owner guide is now [`START_HERE.md`](../START_HERE.md). Use `python tools/coachctl.py demo` after installing requirements for a separate provider-disabled local demo. See `RELEASE_ACCEPTANCE.md` for the commercial go/no-go requirements.
-
-1. Extract the complete ZIP including hidden `.claude`. Open the extracted `coaching-os` folder in Claude Code (desktop or terminal). With Claude Code installed, run `claude` in that directory. Use ordinary permission prompts; never enable unrestricted execution.
-2. In a private terminal, use Python 3.13. Run `python -m venv .venv`, activate it (`source .venv/bin/activate` on macOS/Linux; `.venv\Scripts\Activate.ps1` on Windows PowerShell), and `python -m pip install -r requirements.txt`.
-3. Ensure provider flags and credentials are unset and APP_ENV is sandbox. Do not use real customer data. Run `python app.py init` privately; save generated synthetic passwords securely (printed only on first initialization). Never paste them into Claude. Run `python app.py run` and open http://127.0.0.1:8000. Stop with Ctrl+C. Do not delete existing databases to reset credentials; use a separate synthetic path or the recovery runbook.
-4. In Claude Code invoke `/verify-product`. Shell equivalent: `python tools/coachctl.py verify`. `quick` runs skill checks, V22 tests and deterministic companion checks; `browser` runs optional browser smoke.
+Open the extracted folder in Claude Code and paste [`TURNKEY_PROMPT.md`](../TURNKEY_PROMPT.md). Use normal permissions, never unrestricted execution. Follow [`START_HERE.md`](../START_HERE.md) and [`V27_TURNKEY.md`](V27_TURNKEY.md). After authorized dependency installation, `python tools/turnkey.py setup --install` performs local verification and creates the private synthetic owner workspace. `python tools/turnkey.py status` shows the nonsecret setup report; `python tools/turnkey.py serve` starts the loopback app. Read the first-run credential file yourself, not via Claude. `/verify-product` remains available for future isolated regression runs. See `RELEASE_ACCEPTANCE.md` for commercial gates.
 
 ## Skills
 

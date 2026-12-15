@@ -143,3 +143,6 @@ Added persistent service revision with owner password, CSRF, exact state transit
 
 ## V26 — private staging infrastructure
 Added Linux-only `staging.py`, with dedicated mode-0700 directory, mode-0600 files, exclusive runtime lock, explicit one-time seed, sanitized diagnostics, persistent SQLite, automatic local simulated worker and web/worker health check. Added optional non-root Linux Docker Compose deployment and a separate CI smoke workflow. No public ingress, managed database migration or production identity has been implemented. See `V26_PRIVATE_STAGING.md`.
+
+## V27 — turnkey owner handoff
+Added `tools/turnkey.py`, single paste-ready owner prompt, updated owner skill and guides. Isolated pinned-dependency setup, local verification, non-overwriting synthetic demo initialization, private credential file without printing passwords, source-match receipt, provider environment isolation and loopback-only launch. No production database migration, live provider calls, public hosting, fresh dependency download, independent legal/security/safety approval, or actual Claude runtime validation. See V27 runbook and verification.

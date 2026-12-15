@@ -29,3 +29,5 @@ exports/
 # Private staging runtime (must remain outside source control)
 demo-credentials.json
 runtime.lock
+
+.coaching-turnkey/
