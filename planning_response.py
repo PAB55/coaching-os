@@ -1,7 +1,7 @@
 """Personalized, deterministic planning replies using explicit client choices only."""
 
 
-def next_reply(goal, mode, available, blocker, prefs, example=None):
+def next_reply(goal, mode, available, blocker, prefs, example=None, today=None):
     """Return None for the legacy/default path; never change the recorded plan."""
     if mode not in ('next', 'stuck') or not goal or not any(
         prefs.get(k, 'default') != 'default' for k in ('tone', 'detail', 'format', 'accountability')
@@ -17,7 +17,9 @@ def next_reply(goal, mode, available, blocker, prefs, example=None):
     tone = prefs.get('tone')
     lead = {'warm': 'We can keep this manageable. ', 'neutral': 'Here is the current plan. '}.get(tone, '')
     body = f"Next: {step['title']} (due {step['due']}). Reserve {budget} minutes for this block."
-    if mode == 'stuck' and blocker:
+    if today is not None and step['due'] < today:
+        body += ' This milestone is overdue; review available time and avoid trying to catch up in one sitting.'
+    if (mode == 'stuck' or available is not None) and blocker:
         body += ' ' + blocker
     fmt = prefs.get('format')
     if fmt in ('example', 'checklist', 'discussion') and example:

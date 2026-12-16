@@ -1,11 +1,31 @@
 """Shared appointment booking logic; SQLite runtime, PostgreSQL rehearsal only."""
 from contextlib import contextmanager
+from database_runtime import postgres_rehearsal_scope
 from datetime import datetime, timezone
 import time
 from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
+from memory_store import SQL as MEMORY_SQL
+
 SQLITE = {
+    **MEMORY_SQL,
+    'engagement_checkin': 'INSERT INTO companion_checkins(user_id,day,available,worked,status,blocker) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET available=excluded.available,worked=excluded.worked,status=excluded.status,blocker=excluded.blocker',
+    'engagement_reminder': 'INSERT INTO companion_reminder_prefs(user_id,cadence,hour,weekday) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET cadence=excluded.cadence,hour=excluded.hour,weekday=excluded.weekday',
+    'engagement_course_enabled': 'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',
+    'engagement_enrolled': 'SELECT 1 FROM companion_enrollments WHERE user_id=? AND course=?',
+    'engagement_enroll': 'INSERT INTO companion_enrollments(user_id,course) VALUES(?,?) ON CONFLICT(user_id,course) DO NOTHING',
+    'engagement_lesson_add': 'INSERT INTO companion_course_progress(user_id,course,lesson) VALUES(?,?,?) ON CONFLICT(user_id,course,lesson) DO NOTHING',
+    'engagement_lesson_remove': 'DELETE FROM companion_course_progress WHERE user_id=? AND course=? AND lesson=?',
+    'progress_owned_goal': 'SELECT id FROM companion_goals WHERE user_id=? AND id=?',
+    'progress_owned_step': 'SELECT s.done FROM companion_steps s JOIN companion_goals g ON g.id=s.goal_id WHERE g.user_id=? AND g.id=? AND s.ordinal=?',
+    'progress_update': 'UPDATE companion_steps SET done=? WHERE goal_id=? AND ordinal=? AND done=? AND EXISTS (SELECT 1 FROM companion_goals WHERE id=companion_steps.goal_id AND user_id=?)',
+    'progress_event': 'INSERT INTO companion_step_events(user_id,goal_id,ordinal,done,day) VALUES(?,?,?,?,?)',
+    'demo_client': "SELECT id FROM users WHERE id=? AND role='client' AND region='NY'",
+    'demo_membership': 'SELECT * FROM companion_memberships WHERE user_id=?',
+    'demo_insert': 'INSERT INTO companion_memberships(user_id,price,period_end,renew,cycle) VALUES(?,?,?,1,?) ON CONFLICT(user_id) DO NOTHING',
+    'demo_advance': 'UPDATE companion_memberships SET price=?,period_end=?,renew=1,cycle=? WHERE user_id=? AND cycle=? AND period_end<=?',
+    'demo_charge': 'INSERT INTO companion_charges(user_id,cycle,amount,created) VALUES(?,?,?,?)',
     'access_client': "SELECT id FROM users WHERE id=? AND role='client'",
     'access_invalidate': 'UPDATE access_tokens SET used=1 WHERE user_id=? AND used=0',
     'access_insert': 'INSERT INTO access_tokens(digest,user_id,expires) VALUES(?,?,?)',
@@ -206,12 +226,8 @@ def postgres_transaction(connection):
     READ COMMITTED lets a waiting writer observe the previous writer's commit.
     The coarse lock is a migration bridge, not a production concurrency design.
     """
-    with connection.transaction():
-        connection.execute('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
-        connection.execute("SET LOCAL lock_timeout = '5s'")
-        connection.execute("SET LOCAL statement_timeout = '10s'")
-        connection.execute('SELECT pg_advisory_xact_lock(62829, 1)')
-        yield BookingStore(connection, 'postgres-rehearsal')
+    with postgres_rehearsal_scope(connection) as active:
+        yield BookingStore(active, 'postgres-rehearsal')
 
 
 def intake_slot(store, uid, slot_id, now):
@@ -317,6 +333,9 @@ def revoke_companion(store, uid, actor, mode):
     if mode != 'withdraw' and not p:
         fail(404, 'Intake not found.')
     if p and p['appointment_status'] == 'booked':
+        appointment = store.one('appointment', p['appointment_id'])
+        if not appointment or appointment['user_id'] != uid:
+            fail(409, 'Intake appointment ownership mismatch.')
         transition(store, p['appointment_id'], actor, 'cancel')
     for key in ('privacy_connector', 'privacy_stripe_revoke', 'privacy_pending_intake',
                 'privacy_bookmarks', 'privacy_memory', 'privacy_preferences',

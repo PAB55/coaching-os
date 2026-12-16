@@ -1,5 +1,6 @@
 """Explicit, nonclinical preferences. No inferred personality or sensitive profile."""
-import secrets
+from booking_store import BookingStore
+import memory_store
 
 FIELDS={
     'tone':('Conversation tone',{'default':'No preference','warm':'Warm and encouraging','direct':'Direct and practical','neutral':'Calm and neutral'}),
@@ -26,7 +27,7 @@ def intake_values(form,previous):
 
 
 def private(c,uid):
-    row=c.execute('SELECT tone,detail,format,accountability FROM companion_preferences WHERE user_id=?',(uid,)).fetchone()
+    row=BookingStore(c,'sqlite').one('memory_preferences_read',uid)
     return dict(row) if row else None
 
 
@@ -41,18 +42,14 @@ def effective(c,uid,intake):
 
 
 def invalidate(c,uid):
-    c.execute('UPDATE companion_memory SET nonce=? WHERE user_id=?',(secrets.token_hex(16),uid))
-
+    memory_store.rotate(BookingStore(c,'sqlite'),uid)
 
 def save(c,uid,values):
     if not validate(values):raise ValueError('Invalid preference.')
-    c.execute('INSERT INTO companion_preferences(user_id,tone,detail,format,accountability) VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET tone=excluded.tone,detail=excluded.detail,format=excluded.format,accountability=excluded.accountability',(uid,*(values[k] for k in FIELDS)))
-    invalidate(c,uid)
-
+    memory_store.save_preferences(BookingStore(c,'sqlite'),uid,tuple(values[k] for k in FIELDS))
 
 def clear(c,uid):
-    c.execute('DELETE FROM companion_preferences WHERE user_id=?',(uid,))
-    invalidate(c,uid)
+    memory_store.clear_preferences(BookingStore(c,'sqlite'),uid)
 
 
 def local_answer(goal,kind,available,prefs):

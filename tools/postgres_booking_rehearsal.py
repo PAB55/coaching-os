@@ -251,6 +251,9 @@ def main():
             assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==1
             assert control.execute('SELECT count(*) AS n FROM companion_steps WHERE goal_id=%s',(ids[0],)).fetchone()['n']==6
             print('PostgreSQL profile confirmation rollback and replay rehearsal passed.')
+            # Rehearse the actual simulator membership service on a separate client.
+            from postgres_demo_membership import rehearse_demo_membership
+            rehearse_demo_membership(control,connect,schema,owner,start+timedelta(days=120),values,prefs)
             # Exercise the actual shared membership service, not a duplicate SQL implementation.
             import stripe_membership as sm
             import companion as cp

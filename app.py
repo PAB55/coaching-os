@@ -6,7 +6,7 @@ import session_store
 import access_recovery
 import pilot_transport
 import csv, hashlib, hmac, io, os, re, secrets, sqlite3, time
-from contextlib import contextmanager
+from database_runtime import sqlite_scope
 from datetime import datetime, timezone, timedelta, date
 from pathlib import Path
 from urllib.parse import parse_qs
@@ -32,19 +32,8 @@ j.filters['money']=lambda x:f'${(x or 0)/100:,.2f}'
 j.filters['local']=lambda x:datetime.fromisoformat(x).astimezone(TZ).strftime('%a %b %d · %I:%M %p ET')
 
 def fail(status,msg): raise HTTPException(status,msg)
-@contextmanager
 def db(write=False):
-    DB.parent.mkdir(parents=True,exist_ok=True)
-    c=sqlite3.connect(DB,timeout=10,isolation_level=None);c.row_factory=sqlite3.Row
-    c.execute('PRAGMA foreign_keys=ON');c.execute('PRAGMA busy_timeout=10000')
-    try:
-        if write:c.execute('BEGIN IMMEDIATE')
-        yield c
-        if write:c.commit()
-    except BaseException:
-        if write:c.rollback()
-        raise
-    finally:c.close()
+    return sqlite_scope(DB,'write' if write else 'autocommit')
 
 def allrows(c,sql,*args):return c.execute(sql,args).fetchall()
 def one(c,sql,*args):return c.execute(sql,args).fetchone()

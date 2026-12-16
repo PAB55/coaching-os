@@ -47,18 +47,24 @@ def goals(c,uid):
 
 def lookup(c,uid,gid):return next((g for g in goals(c,uid) if g['id']==gid),None)
 
-def contextual_reply(goal,intent,today):
+def contextual_reply(goal,intent,today,available=None):
     if not goal:return 'Create a goal from the planning workspace and select it in chat. I can then help you choose the next task, review progress, or organize your week.'
     pending=[s for s in goal['steps'] if not s['done']]
     prefix=f"{goal['title']}: {goal['completed']} of {goal['total']} milestones complete ({goal['percent']}%). "
     if not pending:return prefix+'You completed every milestone. Review the deliverable and create a new goal if you want to continue.'
-    s=pending[0];work=min(s['minutes'],goal['minutes']); next_step=f"Next: {s['title']} (about {s['minutes']} min total, due {s['due']}). Start with a {work}-minute block."
+    s=pending[0];work=min(s['minutes'],goal['minutes']); next_step=f"Next: {s['title']} (about {s['minutes']} min total, due {s['due']})."
+    if available is None:
+        next_step+=f" Start with a {work}-minute block."
+    elif available<=0:
+        next_step+=' Your check-in shows no available time today; defer the work block.'
+    else:
+        next_step+=f" Start with a {min(work,available)}-minute block based on your check-in."
     if s['due']<today.isoformat():next_step+=' This milestone is overdue; review available time and avoid trying to catch up in one sitting.'
     if intent=='week':
         cutoff=(today+timedelta(days=6)).isoformat();upcoming=[x for x in pending if x['due']<=cutoff];
         if not upcoming:return prefix+'No milestones are due in the next seven days. '+next_step
         return prefix+'Next seven days (including overdue work): '+'; '.join(f"{x['title']} — {x['due']} ({x['minutes']} min)" for x in upcoming)+'. Total estimated work: '+str(sum(x['minutes'] for x in upcoming))+' minutes. '+next_step
-    if intent=='stuck':return prefix+BLOCKERS[goal['blocker']]+' '+next_step
+    if intent=='stuck':return prefix+(BLOCKERS[goal['blocker']]+' ' if available is None or available>0 else '')+next_step
     if intent=='progress':return prefix+f"Remaining estimated work: {sum(x['minutes'] for x in pending)} minutes. Target date: {goal['due']}. "+next_step
     return prefix+next_step+' Mark the milestone complete only after you finish it, then ask for the next step.'
 
