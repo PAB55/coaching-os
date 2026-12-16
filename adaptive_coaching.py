@@ -10,7 +10,16 @@ ACTIONS = {
 }
 
 
-def recommend(rows, checkin, history, prefs=None):
+ALTERNATIVES = {
+    'time': 'Try identifying the first action that fits this block instead of dividing the entire milestone.',
+    'clarity': 'Try listing one example of an acceptable result instead of writing a completion criterion.',
+    'resources': 'Try identifying a part you can complete with resources already available.',
+    'schedule': 'Try choosing a smaller task that fits an existing opening in your schedule.',
+    'none': 'Try choosing between two concrete starting actions before working on one.',
+}
+
+
+def recommend(rows, checkin, history, prefs=None, feedback=None):
     """Return a bounded suggestion, never a changed goal or inferred personality."""
     prefs = prefs or {}
     if not rows:
@@ -38,6 +47,15 @@ def recommend(rows, checkin, history, prefs=None):
         result += ' This is a partial start, not a completion estimate.'
     if blocker in ADJUSTMENTS:
         result += f' Your current check-in identifies {blocker} as the obstacle.'
+    # Aggregate ratings do not identify which particular tactic worked. Offer a
+    # choice, never a causal ranking or an additional assignment.
+    ratings = (feedback or {}).get(blocker, {})
+    negative = ratings.get('not_helpful', 0)
+    positive = ratings.get('helpful', 0)
+    if blocker in ALTERNATIVES and negative >= 2 and negative > positive:
+        result += (f' On earlier days for this goal and obstacle, you rated {negative} suggestions not helpful and {positive} helpful.'
+                   ' You can choose a different approach; these ratings do not establish which tactic works.')
+        action += ' Or: ' + ALTERNATIVES[blocker] + ' Choose only one approach within the same block.'
     if prefs.get('format') == 'checklist':
         result += ' Checklist: 1) ' + action + ' 2) Stop at the end of the available block.'
     else:
