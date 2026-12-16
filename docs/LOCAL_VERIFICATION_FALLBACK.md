@@ -1,18 +1,19 @@
 # Local verification fallback (synthetic only)
 
-GitHub Actions startup failure is not a test failure or a pass. Until runner access is restored, use a clean checkout of the exact candidate commit, Python 3.13 and the pinned requirements. Record the commit SHA and actual command exit codes; do not attach credentials, databases, or client data to PRs. A local pass is not a GitHub check-run result.
+GitHub Actions startup failure is not a test failure or a pass. Until runner access is restored, use a clean checkout of the exact candidate commit, Python 3.13, Node.js 22 or newer and the pinned requirements. Record the commit SHA and actual command exit codes; do not attach credentials, databases, or client data to PRs. A local pass is not a GitHub check-run result.
 
 ```sh
 git rev-parse HEAD
 git status --porcelain
 python tools/repo_audit.py
 python -m pip install -r requirements.txt
+python tools/coachctl.py components
 python tools/coachctl.py quick
 python tools/coachctl.py verify
 python tools/postgres_rehearsal.py inventory
 ```
 
-The quick suite covers versioned V22+ tests (including new suffix variants), not all tests. Verify runs the complete suite, deterministic companion checks, schema drift check and loopback smoke journey. Both remain sandbox-only. For optional browser testing, use the existing release acceptance guide.
+The component suite is a fixed Python unit/contract subset plus the Node voice tests; it refuses incomplete source checkouts and is not a full regression. The quick suite covers versioned V22+ and release-prefixed Python tests plus voice tests, deterministic companion checks and schema drift. Verify runs the complete Python suite, voice tests, deterministic companion checks, schema drift check and loopback smoke journey. Both fail if Node 22+ is unavailable. The same verify command runs in CI, without duplicating the voice suite. Both remain sandbox-only. For optional browser testing, use the existing release acceptance guide.
 
 ## Actual PostgreSQL 16 execution when Actions cannot start
 
@@ -46,3 +47,7 @@ PGPORT="$port" COACH_POSTGRES_REHEARSAL=disposable-fixture-only python tools/pos
 Check the exit status and verify the disposable container was removed. Do not run against a remote Docker context; check `docker context show` and local daemon configuration first. The schema guard is intentionally explicit: if tables change, review the generated DDL and update the rehearsal assertion together. The offline regression catches count drift but does not prove PostgreSQL compatibility.
 
 Record separate outcomes for full regression, deterministic companion checks, schema drift, actual PostgreSQL schema/transaction rehearsal, browser navigation, and GitHub Actions. No provider tests or production authorization are implied; the production lock and human onboarding remain mandatory.
+
+## Current candidate diagnosis
+
+Run 49827308907 on 86595c454497 returned startup_failure, path BuildFailed and zero jobs. No pytest failure logs exist for that run. The account/runner startup cause cannot be established from that response. Do not disable required checks or claim CI is repaired. The 25 locally available prior fixture tests were rerun successfully; eight new isolated regression tests passed (0.05s), covering verification planning and preservation of overdue/check-in constraints in personalized replies. The four exact tested source/test blobs are checked after commit. A full checkout, real PostgreSQL and successful runner startup are still required.

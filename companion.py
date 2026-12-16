@@ -273,7 +273,7 @@ def register(a):
                         example=None
                         if prefs['format'] in ('example','checklist','discussion'):
                             example=personalization.local_answer(goal,'first_action',available,dict(prefs,tone='default',detail='default',accountability='default'))
-                        personalized=planning_response.next_reply(goal,requested,available,blocker,prefs,example)
+                        personalized=planning_response.next_reply(goal,requested,available,blocker,prefs,example,today=datetime.datetime.now(a.TZ).date().isoformat())
                         if personalized is not None:answer=personalized
                     if intake and intake['style']=='structured':answer='Step by step: '+answer
                     elif intake and intake['style']=='reflective':answer+=' Review whether this fits your available time.'
