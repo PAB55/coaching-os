@@ -15,3 +15,7 @@ TOTP and recovery verification now use the fixed database catalog. TOTP consumpt
 ## PostgreSQL authentication rehearsal
 
 The disposable database rehearsal now invokes the shared session and MFA code with actual PostgreSQL transactions. It verifies token rotation, independent devices, expiration, hash-only persistence, rollback, competing TOTP login attempts, recovery-code rollback and competing consumption, and account-wide revocation. This is synthetic test coverage only. The tests have not been executed on PostgreSQL; CI startup failure persists. No changes to production ingress, cookie policy or MFA enrollment are implied.
+
+## V42 account security transactions
+
+MFA enrollment, activation, one-time recovery-code creation, other-device revocation, connector revocation and audit events now use the fixed SQL catalog. Password verification and abuse limits remain in the HTTP route, and each mutation rechecks the initiating session under the existing writer transaction. Activation preserves that session; revoke/disable removes every session. An expired setup fails closed. Existing sandbox scope and schema are unchanged. Three regression cases cover enrollment, expiry, replay/revocation and activation rollback. Actual full application and PostgreSQL execution are required before release. No external ingress, production identity or secret vault is enabled.

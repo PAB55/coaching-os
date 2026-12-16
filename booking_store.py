@@ -6,6 +6,12 @@ from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 SQLITE = {
+    'mfa_start': 'INSERT INTO mfa(user_id,secret,created) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET secret=excluded.secret,created=excluded.created,last_step=-1 WHERE mfa.active=0',
+    'mfa_enable': 'UPDATE mfa SET active=1 WHERE user_id=? AND active=0 AND secret=? AND created=?',
+    'mfa_delete': 'DELETE FROM mfa WHERE user_id=?',
+    'mfa_recovery_clear': 'DELETE FROM mfa_recovery WHERE user_id=?',
+    'mfa_recovery_add': 'INSERT INTO mfa_recovery(user_id,digest) VALUES(?,?)',
+    'session_delete_others': 'DELETE FROM sessions WHERE user_id=? AND token<>?',
     'mfa_read': 'SELECT * FROM mfa WHERE user_id=?',
     'mfa_advance': 'UPDATE mfa SET last_step=? WHERE user_id=? AND last_step=? AND secret=? AND active=? AND created=?',
     'mfa_recovery_consume': 'DELETE FROM mfa_recovery WHERE user_id=? AND digest=? AND EXISTS (SELECT 1 FROM mfa WHERE user_id=? AND active=1 AND secret=? AND created=?)',

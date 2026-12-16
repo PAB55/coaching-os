@@ -90,3 +90,39 @@ def rehearse_auth(control, connect, schema):
             assert sessions.identity(store, token, now=now+3) is None
     assert not control.execute('SELECT 1 FROM sessions WHERE user_id=%s', (uid,)).fetchone()
     print('PostgreSQL authentication rotation, rollback, TOTP/recovery races and revocation rehearsal passed.')
+
+    # Use a separate synthetic account to exercise the actual enrollment service.
+    import account_security as account
+    enrollment_uid = control.execute(
+        "INSERT INTO users(email,name,password,role) VALUES('enrollment-rehearsal@example.test','Enrollment fixture','not-a-login','client') RETURNING id"
+    ).fetchone()['id']
+    with postgres_transaction(control) as store:
+        browser = sessions.issue(store, enrollment_uid, now=now)
+        other = sessions.issue(store, enrollment_uid, now=now)
+        account.start(store, enrollment_uid, browser, now)
+        pending = store.one('mfa_read', enrollment_uid)
+        setup_code = mfa.otp(pending['secret'], now // 30)
+    try:
+        with postgres_transaction(control) as store:
+            assert account.enable(store, enrollment_uid, browser, setup_code, now)
+            raise RuntimeError('intentional enrollment rollback')
+    except RuntimeError as exc:
+        if str(exc) != 'intentional enrollment rollback':
+            raise
+    with postgres_transaction(control) as store:
+        pending = store.one('mfa_read', enrollment_uid)
+        assert pending['active'] == 0 and pending['last_step'] == -1
+        assert sessions.identity(store, other, now=now)
+    assert not control.execute('SELECT 1 FROM mfa_recovery WHERE user_id=%s', (enrollment_uid,)).fetchone()
+    results = race(lambda store: account.enable(store, enrollment_uid, browser, setup_code, now))
+    codes = [result for result in results if result is not None]
+    assert len(codes) == 1 and len(codes[0]) == 8
+    with postgres_transaction(control) as store:
+        assert store.one('mfa_read', enrollment_uid)['active'] == 1
+        assert sessions.identity(store, browser, now=now)
+        assert sessions.identity(store, other, now=now) is None
+        assert account.revoke(store, enrollment_uid, browser, codes[0][0], 'disable', now)
+        assert store.one('mfa_read', enrollment_uid) is None
+        assert sessions.identity(store, browser, now=now) is None
+    assert not control.execute('SELECT 1 FROM mfa_recovery WHERE user_id=%s', (enrollment_uid,)).fetchone()
+    print('PostgreSQL enrollment rollback, concurrent activation and disable rehearsal passed.')
