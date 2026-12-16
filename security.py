@@ -2,7 +2,8 @@
 from request_security import bounded_body, token_equal
 from booking_store import BookingStore
 from mfa_store import otp, check as check_shared
-import base64, hashlib, hmac, secrets, struct, time
+import time
+import account_security
 from urllib.parse import parse_qs, quote
 from fastapi import Request
 SCHEMA='''CREATE TABLE IF NOT EXISTS mfa(user_id INTEGER PRIMARY KEY REFERENCES users(id),secret TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 0,last_step INTEGER NOT NULL DEFAULT -1,created INTEGER NOT NULL);
@@ -29,23 +30,20 @@ def register(a):
         try:f={k:v[-1] for k,v in parse_qs(raw.decode(),max_num_fields=8).items()}
         except (ValueError,UnicodeError):a.fail(400,'Invalid form.')
         with a.db(True) as c:
-            u=a.auth(c,req);uid=u['id'];m=a.one(c,'SELECT * FROM mfa WHERE user_id=?',uid)
+            u=a.auth(c,req);uid=u['id'];store=BookingStore(c,'sqlite')
             if not token_equal(u['csrf'],f.get('csrf','')):a.fail(403,'Invalid CSRF.')
             if not rate(a,c,uid):return PlainTextResponse('Too many attempts.',429)
             p=f.get('password','')
             if len(p)>128 or not a.verify(p,u['password']):return PlainTextResponse('Invalid credentials.',401)
+            token=req.cookies.get('session','');now=int(time.time())
             if action=='start':
-                if m and m['active']:a.fail(409,'Already enabled.')
-                secret=base64.b32encode(secrets.token_bytes(20)).decode();c.execute('INSERT INTO mfa(user_id,secret,created) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET secret=excluded.secret,created=excluded.created,last_step=-1',(uid,secret,int(time.time())))
-            elif action=='enable':
-                if not m or m['active'] or m['created']<int(time.time())-600 or not check(a,c,uid,f.get('code',''),False):return PlainTextResponse('Invalid or expired setup code.',401)
-                c.execute('UPDATE mfa SET active=1 WHERE user_id=?',(uid,));codes=[secrets.token_hex(12).upper() for _ in range(8)]
-                c.executemany('INSERT INTO mfa_recovery VALUES(?,?)',[(uid,hashlib.sha256(x.encode()).hexdigest()) for x in codes]);c.execute('DELETE FROM sessions WHERE user_id=? AND token!=?',(uid,hashlib.sha256(req.cookies['session'].encode()).hexdigest()));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));a.audit(c,u,'mfa_enabled',uid)
+                account_security.start(store,uid,token,now)
+                return a.redirect('/security')
+            if action=='enable':
+                codes=account_security.enable(store,uid,token,f.get('code',''),now)
+                if codes is None:return PlainTextResponse('Invalid or expired setup code.',401)
                 return a.page(req,c,'security.html',active=True,pending=False,codes=codes,recovery_count=8,session_count=1)
-            elif action in ('disable','revoke'):
-                if m and m['active'] and not check(a,c,uid,f.get('code','')):return PlainTextResponse('Invalid second factor.',401)
-                if action=='disable':
-                    c.execute('DELETE FROM mfa_recovery WHERE user_id=?',(uid,));c.execute('DELETE FROM mfa WHERE user_id=?',(uid,))
-                c.execute('DELETE FROM sessions WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));a.audit(c,u,'security_'+action,uid);r=a.redirect('/login');r.delete_cookie('session');return r
-            else:a.fail(404,'Unknown action.')
-            a.audit(c,u,'mfa_setup_started',uid);return a.redirect('/security')
+            if action in ('disable','revoke'):
+                if not account_security.revoke(store,uid,token,f.get('code',''),action,now):return PlainTextResponse('Invalid second factor.',401)
+                r=a.redirect('/login');r.delete_cookie('session');return r
+            a.fail(404,'Unknown action.')
