@@ -19,6 +19,11 @@ ALTERNATIVES = {
 }
 
 
+def select_goal(rows, goal_id=None):
+    """An explicitly selected owned goal never falls back to another goal."""
+    return rows if goal_id is None else [row for row in rows if row['id']==goal_id]
+
+
 def recommend(rows, checkin, history, prefs=None, feedback=None):
     """Return a bounded suggestion, never a changed goal or inferred personality."""
     prefs = prefs or {}
