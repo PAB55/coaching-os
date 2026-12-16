@@ -1,5 +1,7 @@
 """Coaching OS — loopback-only synthetic sandbox. No live providers or external sends."""
 from request_security import bounded_body, token_equal
+from booking_store import BookingStore
+import session_store
 import csv, hashlib, hmac, io, os, re, secrets, sqlite3, time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta, date
@@ -120,7 +122,7 @@ async def guard(req,call_next):
     return r
 
 def identity(c,req):
-    token=req.cookies.get('session','');return one(c,'SELECT u.*,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',hashlib.sha256(token.encode()).hexdigest(),int(time.time())) if token else None
+    return session_store.identity(BookingStore(c,'sqlite'),req.cookies.get('session',''))
 def auth(c,req,role=None):
     u=identity(c,req)
     if not u:fail(401,'Sign in required.')
@@ -268,9 +270,9 @@ async def mutate(req:Request,action:str):
             if not acct or len(p)>256 or not verify(p,acct['password']):return PlainTextResponse('Invalid credentials.',401)
             m=one(c,'SELECT active FROM mfa WHERE user_id=?',acct['id'])
             if m and m['active'] and not security.check(__import__('sys').modules[__name__],c,acct['id'],g('code')):return PlainTextResponse('Invalid credentials or second factor.',401)
-            token=secrets.token_urlsafe(32);c.execute('INSERT INTO sessions VALUES(?,?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),acct['id'],secrets.token_urlsafe(24),int(time.time())+8*3600));r=redirect('/owner' if acct['role']=='owner' else '/portal');r.set_cookie('session',token,httponly=True,samesite='strict',max_age=8*3600);r.delete_cookie('anon_csrf');return r
+            token=session_store.issue(BookingStore(c,'sqlite'),acct['id'],previous=req.cookies.get('session',''));r=redirect('/owner' if acct['role']=='owner' else '/portal');r.set_cookie('session',token,httponly=True,samesite='strict',max_age=session_store.TTL);r.delete_cookie('anon_csrf');return r
         if action=='logout':
-            auth(c,req);c.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(req.cookies['session'].encode()).hexdigest(),));r=redirect('/');r.delete_cookie('session');return r
+            auth(c,req);session_store.revoke(BookingStore(c,'sqlite'),req.cookies['session']);r=redirect('/');r.delete_cookie('session');return r
         if action=='lead':
             if g('adult')!='yes' or g('region')!='NY' or g('interest') not in INTERESTS:fail(400,'Adult NY sandbox inquiries only.')
             key='lead:'+str(req.client.host if req.client else 'local');bucket=int(time.time())//300
@@ -318,7 +320,7 @@ async def mutate(req:Request,action:str):
             c.execute('INSERT INTO privacy(user_id,kind) VALUES(?,?)',(uid,g('kind')))
         elif action=='password':
             if not verify(g('current'),u['password']) or not 12<=len(g('new'))<=128:fail(400,'Current password or new password invalid.')
-            c.execute('UPDATE users SET password=? WHERE id=?',(password(g('new')),uid));c.execute('DELETE FROM sessions WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));r=redirect('/login');r.delete_cookie('session');return r
+            c.execute('UPDATE users SET password=? WHERE id=?',(password(g('new')),uid));session_store.revoke_user(BookingStore(c,'sqlite'),uid);c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));r=redirect('/login');r.delete_cookie('session');return r
         elif action=='stage':
             if g('stage') not in STAGES:fail(400,'Invalid stage.')
             c.execute('UPDATE leads SET stage=? WHERE id=?',(g('stage'),getrow(c,'leads',id_())['id']))
