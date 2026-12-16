@@ -22,13 +22,15 @@ def context(uid, day, rows, checkin, strategy, adjustment, binding, alternative=
     offered = TACTICS if alternative else TACTICS[:2]
     payload = [uid, day.isoformat(), first, dict(checkin), strategy, adjustment, binding, offered]
     token = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    return {'goal_id':first['id'], 'blocker':blocker, 'token':token, 'offered':offered}
+    return {'goal_id':first['id'], 'blocker':blocker, 'token':token, 'offered':offered,
+            'user_id':uid, 'day':day.isoformat()}
 
 
 def save(c, uid, day, current, token, rating, tactic='unspecified'):
     if rating not in RATINGS:
         raise ValueError('Choose a valid feedback response.')
-    if not current or not isinstance(token, str) or current['token'] != token:
+    if (not current or current.get('user_id') != uid or current.get('day') != day.isoformat()
+            or not isinstance(token, str) or current['token'] != token):
         raise RuntimeError('Recommendation changed. Reload before submitting feedback.')
     if tactic not in current['offered'] or (rating=='not_tried' and tactic!='unspecified'):
         raise ValueError('Choose an offered approach, or leave the approach unspecified.')
