@@ -291,6 +291,11 @@ def main():
                     assert sm.apply_reconciliation(store,mid,fresh,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)=='active'
                     assert sm.entitlement_shared(store,client['id'],paid_now)['renew']==0
             print('PostgreSQL membership reservation, invoice rollback, entitlement and cancellation fencing rehearsal passed.')
+            # Capture the paid, canceled-at-period-end membership before withdrawal.
+            membership_before=control.execute('SELECT * FROM stripe_membership_orders WHERE id=%s',(mid,)).fetchone()
+            invoice_before=control.execute('SELECT * FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchone()
+            assert membership_before['revoked']==0 and membership_before['period_end']>paid_now
+            assert invoice_before['valid']==1
             # Revocation and a verified intake payment must share the writer lock.
             privacy_client=control.execute("INSERT INTO users(email,name,password,role) VALUES('privacy@example.test','Fixture','not-a-login','client') RETURNING id,role").fetchone()
             privacy_start=start+timedelta(days=60)
@@ -306,6 +311,10 @@ def main():
                 except RuntimeError as exc:
                     if str(exc)!='privacy rollback':raise
                 assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==1
+                assert control.execute('SELECT * FROM stripe_membership_orders WHERE id=%s',(mid,)).fetchone()==membership_before
+                assert control.execute('SELECT * FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchone()==invoice_before
+                with postgres_transaction(c) as store:
+                    assert sm.entitlement_shared(store,client['id'],paid_now)
             barrier=Barrier(2)
             def privacy_race(action):
                 with connect() as c:
@@ -318,11 +327,47 @@ def main():
             assert control.execute("SELECT status FROM stripe_intake_orders WHERE id='privacy-fixture'").fetchone()['status']=='refund_due'
             assert not control.execute('SELECT 1 FROM companion_intakes WHERE user_id=%s',(privacy_client['id'],)).fetchone()
             assert not control.execute("SELECT 1 FROM appointments WHERE user_id=%s AND status='booked'",(privacy_client['id'],)).fetchone()
+            # Claim a snapshot before either worker acquires the transaction lock.
+            # Both commit orders must end with revoked access and retained billing evidence.
             with connect() as c:
                 c.execute('SET search_path TO '+schema+', pg_catalog')
-                with postgres_transaction(c) as store:revoke_companion(store,client['id'],client,'withdraw')
+                with postgres_transaction(c) as store:
+                    _,pending_generation=sm.claim_reconciliation(store,mid)
+                    assert sm.entitlement_shared(store,client['id'],paid_now) is None
+            barrier=Barrier(2)
+            def membership_privacy_race(action):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    with postgres_transaction(c) as store:
+                        if action=='withdraw':
+                            revoke_companion(store,client['id'],client,'withdraw')
+                            return 'withdrawn'
+                        return sm.apply_reconciliation(store,mid,pending_generation,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)
+            with ThreadPoolExecutor(2) as pool:
+                withdrawn,reconciled=list(pool.map(membership_privacy_race,('withdraw','paid')))
+            assert withdrawn=='withdrawn' and reconciled in ('active','superseded')
             assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==0
-            print('PostgreSQL consent withdrawal rollback and payment race rehearsal passed.')
+            assert not control.execute('SELECT 1 FROM companion_consents WHERE user_id=%s',(client['id'],)).fetchone()
+            assert not control.execute('SELECT 1 FROM companion_intakes WHERE user_id=%s',(client['id'],)).fetchone()
+            def assert_revoked(store):
+                row=store.one('membership_order',mid)
+                assert (row['revoked'],row['cancel_requested'],row['period_end'],row['renew'])==(1,1,0,0)
+                assert sm.entitlement_shared(store,client['id'],paid_now) is None
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:
+                    assert_revoked(store)
+                    # Replay the pre-withdrawal generation after both workers finish.
+                    assert sm.apply_reconciliation(store,mid,pending_generation,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)=='superseded'
+                    # Even a newly claimed, provider-confirmed paid snapshot cannot
+                    # restore entitlement after consent withdrawal.
+                    _,post_withdrawal=sm.claim_reconciliation(store,mid)
+                    assert sm.apply_reconciliation(store,mid,post_withdrawal,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)=='active'
+                    assert_revoked(store)
+            retained=control.execute('SELECT * FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchall()
+            assert retained==[invoice_before]
+            print('PostgreSQL consent withdrawal rollback, intake payment race and membership reconciliation race rehearsal passed.')
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')
