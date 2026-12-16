@@ -3,6 +3,7 @@ from request_security import bounded_body, token_equal
 from booking_store import BookingStore
 import session_store
 import access_recovery
+import pilot_transport
 import csv, hashlib, hmac, io, os, re, secrets, sqlite3, time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta, date
@@ -17,6 +18,8 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 ROOT=Path(__file__).parent
 DB=Path(os.getenv('COACH_DB', ROOT/'data'/'sandbox.sqlite3'))
 MODE=os.getenv('APP_ENV','sandbox')
+# Only the dedicated staging launcher can opt in; no environment switch.
+PILOT_POLICY=None
 TZ=ZoneInfo('America/New_York')
 STAGES=['new','contacted','discovery_booked','discovery_completed','offer_sent','converted','closed_lost','referred_out','unsubscribed']
 INTERESTS=['Professional goal planning','Career planning','Project accountability','Educational workshop']
@@ -113,12 +116,17 @@ async def guard(req,call_next):
     local_peer=peer in ('127.0.0.1','::1') and bool(re.fullmatch(r'(?:127\.0\.0\.1|localhost)(?::[0-9]{1,5})?',host))
     test_peer=peer=='testclient' and host=='testserver'
     if MODE!='sandbox':r=PlainTextResponse('Locked: production mode has not been implemented or approved.',503)
-    elif not (local_peer or test_peer):r=PlainTextResponse('Loopback sandbox only.',403)
+    elif PILOT_POLICY is not None and pilot_transport.providers_configured():r=PlainTextResponse('Private pilot requires offline providers.',503)
+    elif PILOT_POLICY is not None and not PILOT_POLICY.permits(req):r=PlainTextResponse('Private TLS pilot access refused.',403)
+    elif PILOT_POLICY is None and not (local_peer or test_peer):r=PlainTextResponse('Loopback sandbox only.',403)
     else:
         import operations
         try:operations.assert_offline(__import__('sys').modules[__name__])
         except RuntimeError:r=PlainTextResponse('Restored drill database: disable external provider modes.',503)
         else:r=await call_next(req)
+    if PILOT_POLICY is not None and req.scope.get('scheme')=='https':
+        pilot_transport.secure_cookies(r)
+        r.headers['Strict-Transport-Security']='max-age=86400'
     for k,v in {'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','X-Robots-Tag':'noindex, nofollow','Permissions-Policy':'camera=(), geolocation=(), microphone=(self)','Content-Security-Policy':"default-src 'self'; script-src 'self'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'; object-src 'none'"}.items():r.headers[k]=v
     return r
 
