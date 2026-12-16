@@ -4,6 +4,7 @@ from urllib.parse import parse_qs
 from fastapi import Request
 from request_security import bounded_body, token_equal
 import analytics
+from owner_priorities import priorities
 
 TOPICS = {'overview':'What should I focus on this week?', 'growth':'How can I acquire more customers?', 'retention':'How can I improve subscriber retention?', 'finance':'How is the business performing?', 'operations':'What administrative work needs attention?'}
 CHANNELS = ('LinkedIn','Newsletter','Workshop')
@@ -80,7 +81,8 @@ def parse_scenario(a,f):
 def register(a):
     def render(req,c,topic='overview',preview=None,values=None,result=None):
         f=facts(a,c)
-        return a.page(req,c,'owner_assistant.html',f=f,topics=TOPICS,topic=topic,advice=advise(f,topic),draft_topics=DRAFT_TOPICS,channels=CHANNELS,preview=preview,values=values or DEFAULTS,result=result)
+        priority_rows,priority_total=priorities(f,limit=8)
+        return a.page(req,c,'owner_assistant.html',f=f,priority_rows=priority_rows,priority_total=priority_total,topics=TOPICS,topic=topic,advice=advise(f,topic),draft_topics=DRAFT_TOPICS,channels=CHANNELS,preview=preview,values=values or DEFAULTS,result=result)
     @a.app.get('/assistant')
     def view(req:Request,topic:str='overview'):
         with a.db() as c:
