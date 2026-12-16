@@ -50,7 +50,11 @@ def learning(c,uid):
     Custom courses remain visible in the catalog but are not automatically classified.
     """
     import courses
-    domains={g['domain'] for g in planner.goals(c,uid) if g['completed']<g['total']}
+    pending=[]
+    for g in planner.goals(c,uid):
+        step=next((s for s in g['steps'] if not s['done']),None)
+        if step:
+            pending.append((g,step))
     result=[]
     for key,(title,lessons) in courses.catalog(c).items():
         if not c.execute('SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',(key,)).fetchone():continue
@@ -58,10 +62,13 @@ def learning(c,uid):
         done={r[0] for r in c.execute('SELECT lesson FROM companion_course_progress WHERE user_id=? AND course=?',(uid,key))} if enrolled else set()
         index=next((i for i in range(len(lessons)) if i not in done),None)
         if index is None:continue
-        matches=domains & COURSE_MATCHES.get(key,set())
-        if not enrolled and not matches:continue
-        result.append({'course':key,'title':title,'enrolled':enrolled,'lesson':lessons[index][0],'index':index,'done':len(done),'total':len(lessons),'reason':'Continue a program you started' if enrolled else 'Matches an unfinished goal in your workspace'})
-    return sorted(result,key=lambda r:(not r['enrolled'],r['title'],r['course']))
+        matched=sorted(((g,step) for g,step in pending if g['domain'] in COURSE_MATCHES.get(key,set())),
+                       key=lambda pair:(pair[1]['due'],pair[1]['minutes'],pair[0]['id']))
+        if not enrolled and not matched:continue
+        g,step=matched[0] if matched else (None,None)
+        result.append({'course':key,'title':title,'enrolled':enrolled,'lesson':lessons[index][0],'index':index,'done':sum(i in done for i in range(len(lessons))),'total':len(lessons),'reason':'Continue a program you started' if enrolled else 'Matches an unfinished goal in your workspace',
+                       'matched_goal':g['title'] if g else None,'matched_task':step['title'] if step else None,'matched_due':step['due'] if step else None})
+    return sorted(result,key=lambda r:(not r['enrolled'],r['matched_due'] is None,r['matched_due'] or '',r['title'],r['course']))
 
 def priority_reply(c,uid,day,minutes,strategy='deadline'):
     rows=choices(c,uid,day,minutes,strategy)
@@ -95,4 +102,7 @@ def learning_reply(c,uid):
     rows=learning(c,uid)
     if not rows:return 'There is no unfinished matching learning program currently enabled. You can browse the available programs in My development.'
     r=rows[0]
-    return f"A useful option is {r['title']}. {r['reason']}. The next unfinished lesson is {r['lesson']}. You can open My development to review the program and choose whether to continue."
+    reply=f"A useful option is {r['title']}. {r['reason']}. The next unfinished lesson is {r['lesson']}."
+    if r['matched_goal']:
+        reply+=f" It relates to your goal {r['matched_goal']}; the next milestone is {r['matched_task']} (due {r['matched_due']})."
+    return reply+' You can open My development to review the program and choose whether to continue.'
