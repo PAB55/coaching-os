@@ -1,0 +1,7 @@
+# 0.43.0 — local connector boundary hardening
+
+The local synthetic MCP rehearsal retains its three read-only tools and existing entitlement, consent, onboarding, session-revocation and service-revision checks. It now uses the same bounded UTF-8 JSON decoder on the endpoint and local stdio bridge. Duplicate object keys, nonfinite numbers, unpaired surrogates, excessive nesting/complexity and invalid request identifiers fail closed. The bridge checks response IDs and envelopes, limits incoming requests to 16 KiB and streams responses with a separate 128 KiB cap to allow larger plans.
+
+Token reads inspect the opened file descriptor (regular file, one link, bounded size; on POSIX require account ownership and owner-only permissions, and no-follow where supported). Windows ACLs must still be checked by the operator. No tokens in chat, logs or Git. No automatic remote exposure, OAuth, new tool permissions or external calls. Protocol compatibility version remains unchanged.
+
+Verification: 24 isolated pytest tests executed on Python 3.13.5 using actual temporary filesystem files and HTTPX MockTransport, in 0.27 seconds. Exact module, bridge and test blob hashes are verified separately. The authenticated endpoint integration test is added but not executed. Full application, live host discovery, OAuth review, remote ChatGPT/Claude connection and pilot acceptance remain outstanding. Product release baseline stays 0.43.0.
