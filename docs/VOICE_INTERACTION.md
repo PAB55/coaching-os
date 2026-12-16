@@ -6,4 +6,6 @@ The browser may process dictation audio remotely. This app does not collect audi
 
 ## Verification
 
-Run `node --test tests/test_voice.cjs` using Node 22 or newer. Eight isolated mock-browser API tests passed locally on Node 22.16.0. Exact committed Git blob hashes verified. Actual mobile Safari microphone permissions, device voice availability, live speech, full application regression, and private HTTPS acceptance remain unverified. No release increment.
+Run `node --test tests/test_voice.js` using Node 22 or newer. Eight isolated mock-browser API tests passed locally on Node 22.16.0. Exact committed Git blob hashes verified. Actual mobile Safari microphone permissions, device voice availability, live speech, full application regression, and private HTTPS acceptance remain unverified. No release increment.
+
+The test uses the repository's allowed `.js` source extension (CommonJS under Node). The local-sandbox CI workflow now provisions Node 22 and runs this suite before Python regression. No successful CI execution is claimed.
