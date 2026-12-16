@@ -225,6 +225,7 @@ def register(a):
                         local_day=datetime.datetime.now(a.TZ).date()
                         checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,local_day.isoformat())
                         rows=guidance.choices(c,uid,local_day,checkin['available'] if checkin else None)
+                        rows=adaptive_coaching.select_goal(rows,gid)
                         answer=adaptive_coaching.recommend(rows,checkin,progress_insights.review(c,uid,local_day),personalization.effective(c,uid,intake),coaching_feedback.prior_for_goal(c,uid,local_day,rows))
                         return render(req,c,u,answer,selected=goal['id'] if goal else None)
                     if re.fullmatch(r'(?:compare my (?:recent )?check-ins|review my check-in history|what obstacles keep recurring|compare my last two weeks)[.!? ]*',msg.strip(),re.I):
