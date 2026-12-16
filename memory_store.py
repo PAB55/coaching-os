@@ -39,6 +39,9 @@ def forget(store, uid):
 
 def reserve(store, uid, day, global_limit, user_limit):
     """All competing reservations must acquire the same writer lock first."""
+    if (type(global_limit) is not int or type(user_limit) is not int
+            or global_limit <= 0 or user_limit <= 0):
+        return None
     count = store.one('memory_global_usage', day)['n']
     row = store.one('memory_user_usage', day, uid)
     if count >= global_limit or (row and row['count'] >= user_limit):
