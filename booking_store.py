@@ -6,6 +6,13 @@ from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 SQLITE = {
+    'engagement_checkin': 'INSERT INTO companion_checkins(user_id,day,available,worked,status,blocker) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET available=excluded.available,worked=excluded.worked,status=excluded.status,blocker=excluded.blocker',
+    'engagement_reminder': 'INSERT INTO companion_reminder_prefs(user_id,cadence,hour,weekday) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET cadence=excluded.cadence,hour=excluded.hour,weekday=excluded.weekday',
+    'engagement_course_enabled': 'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',
+    'engagement_enrolled': 'SELECT 1 FROM companion_enrollments WHERE user_id=? AND course=?',
+    'engagement_enroll': 'INSERT INTO companion_enrollments(user_id,course) VALUES(?,?) ON CONFLICT(user_id,course) DO NOTHING',
+    'engagement_lesson_add': 'INSERT INTO companion_course_progress(user_id,course,lesson) VALUES(?,?,?) ON CONFLICT(user_id,course,lesson) DO NOTHING',
+    'engagement_lesson_remove': 'DELETE FROM companion_course_progress WHERE user_id=? AND course=? AND lesson=?',
     'progress_owned_goal': 'SELECT id FROM companion_goals WHERE user_id=? AND id=?',
     'progress_owned_step': 'SELECT s.done FROM companion_steps s JOIN companion_goals g ON g.id=s.goal_id WHERE g.user_id=? AND g.id=? AND s.ordinal=?',
     'progress_update': 'UPDATE companion_steps SET done=? WHERE goal_id=? AND ordinal=? AND done=? AND EXISTS (SELECT 1 FROM companion_goals WHERE id=companion_steps.goal_id AND user_id=?)',

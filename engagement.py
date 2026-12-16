@@ -7,6 +7,8 @@ from fastapi import Request
 import companion as cp
 import onboarding,planner,courses as course_builder
 import guidance, roadmap
+import engagement_store as mutations
+from booking_store import BookingStore
 
 # Immutable v1 curriculum: edits require a new version/key, not changing lesson indices.
 COURSES={
@@ -107,17 +109,17 @@ def register(a):
         with a.db(True) as c:
             u=a.auth(c,req,'owner' if action=='publish' else 'client');uid=u['id']
             if not token_equal(u['csrf'],g('csrf')):a.fail(403,'Invalid CSRF.')
-            course=g('course')
+            course=g('course');store=BookingStore(c,'sqlite')
             if action=='publish':
                 if course not in course_builder.catalog(c) or g('enabled') not in ('0','1') or (g('enabled')=='1' and g('reviewed')!='yes'):a.fail(400,'Review the synthetic lesson content before enabling it.')
                 c.execute('INSERT INTO companion_course_catalog VALUES(?,?) ON CONFLICT(course) DO UPDATE SET enabled=excluded.enabled',(course,int(g('enabled'))));a.audit(c,u,'demo_course_visibility',course);return a.redirect('/development/admin')
             if action=='reminders' and g('cadence')=='off':
-                c.execute('DELETE FROM companion_reminder_prefs WHERE user_id=?',(uid,));c.execute("UPDATE outbox SET status='suppressed' WHERE kind='companion_reminder' AND recipient=? AND status='queued'",(u['email'],));return a.redirect('/development')
+                mutations.reminders(store,uid,'off');return a.redirect('/development')
             if not eligible(a,c,uid):a.fail(403,'Confirmed intake, consent and active membership required.')
             if action=='checkin':
                 available=a.integer(g('available'),0,120);worked=a.integer(g('worked'),0,240)
                 if g('status') not in STATUS or g('blocker') not in planner.BLOCKERS:a.fail(400,'Invalid check-in.')
-                c.execute('INSERT INTO companion_checkins VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET available=excluded.available,worked=excluded.worked,status=excluded.status,blocker=excluded.blocker',(uid,today(a).isoformat(),available,worked,g('status'),g('blocker')))
+                mutations.checkin(store,uid,today(a),available,worked,g('status'),g('blocker'))
             elif action=='review':
                 gid=a.integer(g('goal'));decision=g('decision')
                 if g('confirm')!='yes':a.fail(400,'Confirm your review choice.')
@@ -129,15 +131,16 @@ def register(a):
             elif action=='reminders':
                 if g('cadence') not in ('daily','weekly') or g('agree')!='yes':a.fail(400,'Explicit opt-in required.')
                 hour=a.integer(g('hour') or '9',8,20);weekday=a.integer(g('weekday') or '0',0,6)
-                c.execute('INSERT INTO companion_reminder_prefs(user_id,cadence,hour,weekday) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET cadence=excluded.cadence,hour=excluded.hour,weekday=excluded.weekday',(uid,g('cadence'),hour,weekday))
+                mutations.reminders(store,uid,g('cadence'),hour,weekday)
             elif action in ('enroll','lesson'):
-                if course not in course_builder.catalog(c) or not a.one(c,'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',course):a.fail(404,'Course unavailable.')
-                if action=='enroll':c.execute('INSERT OR IGNORE INTO companion_enrollments VALUES(?,?)',(uid,course))
+                catalog=course_builder.catalog(c)
+                if course not in catalog or not store.one('engagement_course_enabled',course):a.fail(404,'Course unavailable.')
+                if action=='enroll':mutations.enroll(store,uid,course)
                 else:
-                    if not a.one(c,'SELECT 1 FROM companion_enrollments WHERE user_id=? AND course=?',uid,course):a.fail(403,'Enroll first.')
-                    ordinal=a.integer(g('lesson'),0,len(course_builder.catalog(c)[course][1])-1)
+                    if not store.one('engagement_enrolled',uid,course):a.fail(403,'Enroll first.')
+                    count=len(catalog[course][1])
+                    ordinal=a.integer(g('lesson'),0,count-1)
                     if g('done') not in ('0','1'):a.fail(400,'Invalid completion.')
-                    if g('done')=='1':c.execute('INSERT OR IGNORE INTO companion_course_progress VALUES(?,?,?)',(uid,course,ordinal))
-                    else:c.execute('DELETE FROM companion_course_progress WHERE user_id=? AND course=? AND lesson=?',(uid,course,ordinal))
+                    mutations.lesson(store,uid,course,ordinal,int(g('done')),count)
             else:a.fail(404,'Unknown action.')
             return a.redirect('/development')

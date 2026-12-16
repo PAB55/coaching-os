@@ -7,6 +7,7 @@ from fastapi import HTTPException
 from booking_store import postgres_transaction, book_demo_intake, complete_intake, revoke_companion
 import demo_membership as demo
 from goal_progress import set_completion
+import engagement_store as engagement
 import onboarding as ob
 import companion as cp
 
@@ -60,6 +61,31 @@ def rehearse_demo_membership(control, connect, schema, owner, begins, values, pr
         assert store.one('progress_owned_step',uid,gid,0)['done']==1
         assert not set_completion(store,uid,gid,0,1,end.date())
     assert control.execute('SELECT count(*) AS n FROM companion_step_events WHERE user_id=%s',(uid,)).fetchone()['n']==1
+    # Local development mutations share the transaction and privacy fence.
+    course = 'rehearsal-course-v1'
+    with postgres_transaction(control) as store:
+        control.execute('INSERT INTO companion_course_catalog(course,enabled) VALUES(%s,1)',(course,))
+        engagement.checkin(store,uid,end.date(),10,0,'planned','time')
+        engagement.checkin(store,uid,end.date(),30,15,'worked','none')
+        engagement.reminders(store,uid,'weekly',12,3)
+        store.execute('outbox','demo-membership@example.test','companion_reminder','Fixture','demo-rehearsal-reminder',0)
+    assert sorted(race(lambda store,_:engagement.enroll(store,uid,course))) == [False,True]
+    assert sorted(race(lambda store,_:engagement.lesson(store,uid,course,0,1,3))) == [False,True]
+    try:
+        with postgres_transaction(control) as store:
+            engagement.reminders(store,uid,'off')
+            raise RuntimeError('intentional reminder rollback')
+    except RuntimeError as exc:
+        if str(exc) != 'intentional reminder rollback':
+            raise
+    assert control.execute('SELECT cadence FROM companion_reminder_prefs WHERE user_id=%s',(uid,)).fetchone()['cadence']=='weekly'
+    assert control.execute("SELECT status FROM outbox WHERE event_key='demo-rehearsal-reminder'").fetchone()['status']=='queued'
+    with postgres_transaction(control) as store:
+        engagement.reminders(store,uid,'off')
+        engagement.reminders(store,uid,'daily',9,0)
+    assert control.execute("SELECT status FROM outbox WHERE event_key='demo-rehearsal-reminder'").fetchone()['status']=='suppressed'
+    checkin=control.execute('SELECT available,worked FROM companion_checkins WHERE user_id=%s',(uid,)).fetchall()
+    assert len(checkin)==1 and (checkin[0]['available'],checkin[0]['worked'])==(30,15)
     due = now+demo.PERIOD
     try:
         with postgres_transaction(control) as store:
@@ -105,4 +131,6 @@ def rehearse_demo_membership(control, connect, schema, owner, begins, values, pr
     assert not control.execute('SELECT 1 FROM companion_consents WHERE user_id=%s',(uid,)).fetchone()
     assert control.execute('SELECT count(*) AS n FROM companion_charges WHERE user_id=%s',(uid,)).fetchone()['n']==row['cycle']
     assert not control.execute('SELECT 1 FROM companion_step_events WHERE user_id=%s',(uid,)).fetchone()
-    print('PostgreSQL simulator activation, progress race and rollback, renewal rollback, cancellation race and withdrawal rehearsal passed.')
+    for table in ('companion_checkins','companion_reminder_prefs','companion_course_progress','companion_enrollments'):
+        assert not control.execute(f'SELECT 1 FROM {table} WHERE user_id=%s',(uid,)).fetchone()
+    print('PostgreSQL simulator, progress, development replay, reminder rollback, cancellation and withdrawal rehearsal passed.')
