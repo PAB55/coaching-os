@@ -12,7 +12,7 @@ import threading
 import time
 import ssl
 import socket
-from http.client import HTTPSConnection
+from http.client import HTTPSConnection, HTTPException as HTTPClientError
 from pilot_transport import PilotPolicy, providers_configured
 from urllib.request import build_opener, ProxyHandler
 
@@ -202,7 +202,7 @@ def main():
             serve(directory,args.port,args.interval,pilot)
         else:
             print(json.dumps(check(directory,args.port,args.interval,pilot)))
-    except (ValueError, OSError, sqlite3.Error, RuntimeError):
+    except (ValueError, OSError, sqlite3.Error, RuntimeError, HTTPClientError):
         print('Private staging operation failed. Check directory permissions, provider environment, database and service status; no production access enabled.',file=sys.stderr)
         return 1
     return 0

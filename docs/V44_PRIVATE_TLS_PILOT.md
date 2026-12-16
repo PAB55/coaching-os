@@ -22,3 +22,7 @@ From the authorized device, browse to https://coach.private.example:8443 using t
 Direct TLS only, exact Host, exact peer addresses (1–8), no forwarded headers, exact Origin on mutations, Secure cookies including deletions, HSTS, and blocked external connector routes. TLS private bind and source checks do not replace the VPN/firewall. No automatic DNS, VPN, certificate issuance or hosting changes. Production remains locked. No actual device connectivity, full application regression or live TLS validation is claimed.
 
 Before accepting a pilot, execute full repository and PostgreSQL checks, verify TLS and actual phone browser sign-in/logout/MFA, certificate rejection, forbidden peer, provider refusal and no public ingress; record results. Stop on failure. This does not grant commercial launch approval.
+
+## Verification receipt
+
+12 isolated policy tests passed locally using the exact committed policy module and test file (both Git SHA-256 blob IDs matched). Two additional full-application ASGI tests cover login, logout, cookie headers, untrusted requests, provider refusal and production lock; they are not yet executed. No actual VPN, certificate, TLS listener or phone connection was tested.
