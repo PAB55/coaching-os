@@ -6,6 +6,13 @@ from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 SQLITE = {
+    'mfa_read': 'SELECT * FROM mfa WHERE user_id=?',
+    'mfa_advance': 'UPDATE mfa SET last_step=? WHERE user_id=? AND last_step=? AND secret=? AND active=? AND created=?',
+    'mfa_recovery_consume': 'DELETE FROM mfa_recovery WHERE user_id=? AND digest=? AND EXISTS (SELECT 1 FROM mfa WHERE user_id=? AND active=1 AND secret=? AND created=?)',
+    'session_identity': 'SELECT u.*,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',
+    'session_insert': 'INSERT INTO sessions(token,user_id,csrf,expires) VALUES(?,?,?,?)',
+    'session_delete': 'DELETE FROM sessions WHERE token=?',
+    'session_delete_user': 'DELETE FROM sessions WHERE user_id=?',
     'profile_full': 'SELECT p.*,a.status AS appointment_status,s.starts,s.ends FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id JOIN slots s ON s.id=a.slot_id WHERE p.user_id=?',
     'save_profile': 'UPDATE companion_intakes SET version=?,domain=?,days=?,minutes=?,blocker=?,style=?,cadence=?,approved=?,confirmed=NULL,revision=revision+1,tone=?,detail=?,format=?,accountability=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',
     'confirm_profile': 'UPDATE companion_intakes SET confirmed=?,goal_id=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',

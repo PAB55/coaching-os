@@ -35,6 +35,8 @@ def main():
         try:
             control.execute('SET search_path TO '+schema+', pg_catalog')
             control.execute((ROOT/'deploy/postgres/schema.sql').read_text())
+            from postgres_auth_rehearsal import rehearse_auth
+            rehearse_auth(control, connect, schema)
             u=control.execute("INSERT INTO users(email,name,password,role) VALUES('client@example.test','Fixture','not-a-login','client') RETURNING id,email").fetchone()
             control.execute("INSERT INTO agreements VALUES(1,'fixture','fixture')")
             control.execute('INSERT INTO acceptances(user_id,version) VALUES(%s,1)',(u['id'],))

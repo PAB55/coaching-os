@@ -1,24 +1,14 @@
 """Local TOTP security. Secrets are in the sandbox DB; production needs a vault."""
 from request_security import bounded_body, token_equal
+from booking_store import BookingStore
+from mfa_store import otp, check as check_shared
 import base64, hashlib, hmac, secrets, struct, time
 from urllib.parse import parse_qs, quote
 from fastapi import Request
 SCHEMA='''CREATE TABLE IF NOT EXISTS mfa(user_id INTEGER PRIMARY KEY REFERENCES users(id),secret TEXT NOT NULL,active INTEGER NOT NULL DEFAULT 0,last_step INTEGER NOT NULL DEFAULT -1,created INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS mfa_recovery(user_id INTEGER REFERENCES users(id),digest TEXT NOT NULL,PRIMARY KEY(user_id,digest));'''
-def otp(secret,step):
-    digest=hmac.new(base64.b32decode(secret),struct.pack('>Q',step),hashlib.sha1).digest(); i=digest[-1]&15
-    return f'{(int.from_bytes(digest[i:i+4],"big")&0x7fffffff)%1000000:06d}'
 def check(a,c,uid,code,recovery=True,now=None):
-    r=a.one(c,'SELECT * FROM mfa WHERE user_id=?',uid)
-    if not r:return False
-    step=int(time.time() if now is None else now)//30
-    if len(code)==6 and code.isascii() and code.isdigit():
-        for s in (step-1,step,step+1):
-            if s>r['last_step'] and hmac.compare_digest(otp(r['secret'],s),code):
-                c.execute('UPDATE mfa SET last_step=? WHERE user_id=?',(s,uid));return True
-    if recovery and r['active'] and len(code)<=64:
-        return c.execute('DELETE FROM mfa_recovery WHERE user_id=? AND digest=?',(uid,hashlib.sha256(code.strip().upper().encode()).hexdigest())).rowcount==1
-    return False
+    return check_shared(BookingStore(c,'sqlite'),uid,code,recovery,now)
 
 def rate(a,c,uid):
     k='security:'+str(uid);b=int(time.time())//300;r=a.one(c,'SELECT * FROM rate_limits WHERE key=?',k);n=r['count']+1 if r and r['bucket']==b else 1
