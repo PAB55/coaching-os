@@ -6,6 +6,7 @@ from fastapi import HTTPException
 
 from booking_store import postgres_transaction, book_demo_intake, complete_intake, revoke_companion
 import demo_membership as demo
+from goal_progress import set_completion
 import onboarding as ob
 import companion as cp
 
@@ -43,6 +44,22 @@ def rehearse_demo_membership(control, connect, schema, owner, begins, values, pr
             return list(pool.map(attempt,(0,1)))
 
     assert sorted(race(lambda store,_:start(store,now))) == [False,True]
+    # Exercise the same goal completion path as the HTTP application.
+    with postgres_transaction(control) as store:
+        gid = store.one('profile_full',uid)['goal_id']
+        assert gid
+    assert sorted(race(lambda store,_:set_completion(store,uid,gid,0,1,end.date()))) == [False,True]
+    try:
+        with postgres_transaction(control) as store:
+            assert set_completion(store,uid,gid,0,0,end.date())
+            raise RuntimeError('intentional progress rollback')
+    except RuntimeError as exc:
+        if str(exc) != 'intentional progress rollback':
+            raise
+    with postgres_transaction(control) as store:
+        assert store.one('progress_owned_step',uid,gid,0)['done']==1
+        assert not set_completion(store,uid,gid,0,1,end.date())
+    assert control.execute('SELECT count(*) AS n FROM companion_step_events WHERE user_id=%s',(uid,)).fetchone()['n']==1
     due = now+demo.PERIOD
     try:
         with postgres_transaction(control) as store:
@@ -87,4 +104,5 @@ def rehearse_demo_membership(control, connect, schema, owner, begins, values, pr
             raise AssertionError('Withdrawn client activated.')
     assert not control.execute('SELECT 1 FROM companion_consents WHERE user_id=%s',(uid,)).fetchone()
     assert control.execute('SELECT count(*) AS n FROM companion_charges WHERE user_id=%s',(uid,)).fetchone()['n']==row['cycle']
-    print('PostgreSQL simulator activation race, renewal rollback, cancellation race and withdrawal rehearsal passed.')
+    assert not control.execute('SELECT 1 FROM companion_step_events WHERE user_id=%s',(uid,)).fetchone()
+    print('PostgreSQL simulator activation, progress race and rollback, renewal rollback, cancellation race and withdrawal rehearsal passed.')

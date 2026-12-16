@@ -18,6 +18,7 @@ import planning_response
 import continuity
 import stripe_membership
 import demo_membership
+import goal_progress
 from booking_store import BookingStore
 
 VERSION='companion-demo-v1'
@@ -320,10 +321,7 @@ def register(a):
                     else:
                         ordinal=a.integer(g('ordinal'),0,5)
                         if ordinal>=goal['total'] or ordinal<0 or g('done') not in ('0','1'):a.fail(400,'Invalid task.')
-                        if goal['steps'][ordinal]['done']!=int(g('done')):
-                            import engagement
-                            c.execute('UPDATE companion_steps SET done=? WHERE goal_id=? AND ordinal=?',(int(g('done')),gid,ordinal))
-                            engagement.step_event(c,uid,gid,ordinal,int(g('done')),datetime.datetime.now(a.TZ).date())
+                        goal_progress.set_completion(BookingStore(c,'sqlite'),uid,gid,ordinal,int(g('done')),datetime.datetime.now(a.TZ).date())
             elif action=='cancel':
                 if stripe_membership.managed(c,uid):a.fail(409,'Use Stripe test billing.')
                 demo_membership.cancel(BookingStore(c,'sqlite'),uid)
