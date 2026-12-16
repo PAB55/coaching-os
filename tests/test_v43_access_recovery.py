@@ -58,7 +58,11 @@ def test_password_change_invalidates_pending_code(env):
     assert response.status_code==400
 
 
-def test_failed_attempts_commit(env):
+def test_failed_attempts_commit(env,monkeypatch):
+    # Pin only the business route clock; do not change the application session clock.
+    import business
+    from types import SimpleNamespace
+    monkeypatch.setattr(business,'time',SimpleNamespace(time=lambda: 3000))
     client=TestClient(a.app)
     for _ in range(access.LIMIT):
         response=client.post('/business/redeem',data={'csrf':token(client,'/access'),'code':'bad','password':NEW},follow_redirects=False)
