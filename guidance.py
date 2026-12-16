@@ -21,6 +21,29 @@ def choices(c,uid,day,minutes=None,strategy='deadline'):
     keys={'deadline':lambda r:(r['due'],r['estimate'],r['id']), 'fit':lambda r:(not r['fits'],r['due'],r['estimate'],r['id']), 'short':lambda r:(r['estimate'],r['due'],r['id'])}
     return sorted(rows,key=keys[strategy])
 
+def daily_plan(rows, minutes):
+    """Allocate one shared daily budget in the selected comparison order.
+
+    None means no confirmed shared budget. Individual options remain alternatives.
+    Assign at most one pending milestone per goal, never imply completion.
+    """
+    if minutes is None:
+        return None
+    if type(minutes) is not int or not 0 <= minutes <= 120:
+        raise ValueError('Choose 0–120 available minutes.')
+    remaining=minutes
+    blocks=[]
+    for row in rows:
+        block=min(remaining,row['block'])
+        if block<=0:
+            continue
+        blocks.append(dict(row,allocated=block,estimate_fits=block>=row['estimate']))
+        remaining-=block
+        if remaining==0:
+            break
+    return {'available':minutes,'blocks':blocks,'unused':remaining}
+
+
 def learning(c,uid):
     """Recommend only enabled, unfinished, explicitly mapped built-in curricula.
     Existing unfinished enrollments take priority, then matches to active goals.
@@ -43,13 +66,29 @@ def learning(c,uid):
 def priority_reply(c,uid,day,minutes,strategy='deadline'):
     rows=choices(c,uid,day,minutes,strategy)
     if not rows:return 'You have no unfinished milestones to compare. Review your completed work or choose a new practical goal.'
-    if minutes==0:return 'Your check-in shows no available time today. You can compare upcoming deadlines in the development workspace and choose a later work block.'
+    overdue=sum(row['overdue'] for row in rows)
+    if minutes==0:
+        earliest=min(rows,key=lambda r:(r['due'],r['estimate'],r['id']))
+        return (f"Your check-in shows no available time today. Earliest pending deadline: {earliest['title']} — {earliest['task']} (due {earliest['due']}). "
+                f"Overdue next milestones: {overdue}. Review the deadlines and choose a later work block; no work is assigned today.")
     first=rows[0]
     lead=f"If you want to prioritize by {STRATEGIES[strategy].lower()}, start with {first['title']}: {first['task']} (due {first['due']}, about {first['estimate']} minutes total)."
     if first['block']<first['estimate']:lead+=f" You have a {first['block']}-minute block for this goal, so use it to make a start rather than expecting to finish."
     else:lead+=f" The estimate fits your {first['block']}-minute work block."
     if len(rows)>1:
         second=rows[1];lead+=f" Another option is {second['title']}: {second['task']} (about {second['estimate']} minutes total, due {second['due']})."
+    if overdue:
+        lead+=f" Overdue next milestones: {overdue}."
+        if not first['overdue']:
+            lead+=' This rule puts another goal ahead of overdue work; review that trade-off before choosing.'
+    plan=daily_plan(rows,minutes)
+    if plan is not None and len(rows)>1:
+        parts=[f"{b['title']}: {b['allocated']} minutes ({'estimate fits' if b['estimate_fits'] else 'partial start'})" for b in plan['blocks']]
+        lead+=f" One shared {minutes}-minute plan in this order: "+'; '.join(parts)+'.'
+        if plan['unused']:
+            lead+=f" {plan['unused']} minutes remain unallocated for a buffer or later review."
+    elif minutes is None and len(rows)>1:
+        lead+=' These are alternative blocks, not a combined daily schedule; enter a check-in to allocate time across goals.'
     return lead+' You can change the comparison rule in My development; the choice is yours.'
 
 def learning_reply(c,uid):
