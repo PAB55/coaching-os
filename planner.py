@@ -68,6 +68,25 @@ def contextual_reply(goal,intent,today,available=None):
     if intent=='progress':return prefix+f"Remaining estimated work: {sum(x['minutes'] for x in pending)} minutes. Target date: {goal['due']}. "+next_step
     return prefix+next_step+' Mark the milestone complete only after you finish it, then ask for the next step.'
 
+def checked_reply(goal,intent,today,checkin):
+    """Apply today's check-in without losing deadlines or completion state."""
+    if checkin is None or not goal:
+        return contextual_reply(goal,intent,today)
+    available=checkin['available']
+    pending=[s for s in goal['steps'] if not s['done']]
+    if not pending or intent not in ('next','stuck'):
+        return contextual_reply(goal,intent,today,available=available)
+    step=pending[0]
+    budget=min(available,goal['minutes'],step['minutes'])
+    prefix=f"{goal['title']}: {goal['completed']} of {goal['total']} milestones complete."
+    if budget<=0:
+        return contextual_reply(goal,intent,today,available=0)
+    answer=f"{prefix} Next: {step['title']} (due {step['due']}). Reserve {budget} minutes today, based on your check-in. "+BLOCKERS[checkin['blocker']]
+    if step['due']<today.isoformat():
+        answer+=' This milestone is overdue; review available time and avoid trying to catch up in one sitting.'
+    return answer
+
+
 def intent(text):
     import re
     t=text.casefold()
