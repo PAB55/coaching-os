@@ -69,8 +69,8 @@ def register(a):
                 book_demo_intake(BookingStore(c,'sqlite'),uid,a.integer(g('slot')),fee,VERSION)
             elif not p:a.fail(404,'Intake not found.')
             elif action=='complete':
-                if p['appointment_status']!='booked' or p['ends']>now or g('attended')!='yes':a.fail(409,'The booked session must have ended and attendance must be confirmed.')
-                c.execute("UPDATE appointments SET status='completed' WHERE id=?",(p['appointment_id'],))
+                from booking_store import BookingStore, complete_intake
+                complete_intake(BookingStore(c,'sqlite'),uid,u,g('attended')=='yes')
             elif action in ('draft','approve'):
                 if p['appointment_status'] not in ('booked','completed'):a.fail(409,'A valid booked session is required.')
                 if action=='approve' and (p['appointment_status']!='completed' or p['ends']>now or g('reviewed')!='yes'):a.fail(409,'Completed session and owner scope review required.')

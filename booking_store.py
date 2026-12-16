@@ -19,6 +19,13 @@ SQLITE = {
     'intake_user_email': 'SELECT email FROM users WHERE id=?',
     'audit': 'INSERT INTO audit(actor,action,entity) VALUES(?,?,?)',
     'slot': 'SELECT * FROM slots WHERE id=?',
+    'availability_overlap': 'SELECT 1 FROM slots WHERE closed=0 AND starts<? AND ends>?',
+    'availability_start': 'SELECT id,ends,kind,closed FROM slots WHERE starts=?',
+    'availability_reopen': 'UPDATE slots SET closed=0 WHERE id=? AND closed=1',
+    'availability_insert': 'INSERT INTO slots(starts,ends,kind) VALUES(?,?,?)',
+    'availability_close': 'UPDATE slots SET closed=1 WHERE id=?',
+    'unsettled_slot': "SELECT 1 FROM stripe_intake_orders WHERE slot_id=? AND status IN ('pending','booked','refund_due')",
+    'intake_attendance': 'SELECT p.appointment_id,a.status AS appointment_status,s.ends FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id JOIN slots s ON s.id=a.slot_id WHERE p.user_id=?',
     'occupied': "SELECT 1 FROM appointments WHERE slot_id=? AND status!='cancelled'",
     'held': "SELECT 1 FROM stripe_intake_orders o JOIN slots s ON s.id=o.slot_id WHERE o.status='pending' AND s.starts<? AND s.ends>?",
     'overlap': "SELECT 1 FROM appointments a JOIN slots s ON s.id=a.slot_id WHERE a.status!='cancelled' AND s.starts<? AND s.ends>?",
@@ -213,3 +220,17 @@ def finalize_paid_intake(store, order_id, payment_intent, version, now=None):
         fail(409, 'Order changed.')
     store.execute('audit', None, 'stripe_test_intake_booked', order_id)
     return 'booked'
+
+
+def complete_intake(store, uid, actor, attended, now=None):
+    """Confirm attendance under the shared schedule writer transaction."""
+    if actor['role'] != 'owner':
+        fail(403, 'Owner required.')
+    now = datetime.now(timezone.utc) if now is None else now
+    profile = store.one('intake_attendance', uid)
+    if not profile:
+        fail(404, 'Intake not found.')
+    if profile['appointment_status'] != 'booked' or profile['ends'] > now.isoformat() or attended is not True:
+        fail(409, 'The booked session must have ended and attendance must be confirmed.')
+    if store.execute('set_status', 'completed', profile['appointment_id']).rowcount != 1:
+        fail(409, 'Appointment changed.')

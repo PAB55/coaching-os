@@ -7,10 +7,12 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from threading import Barrier
+from zoneinfo import ZoneInfo
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from booking_store import book, postgres_transaction, transition, mark_cancelled_refunds, reserve_intake, finalize_paid_intake, book_demo_intake
+from booking_store import book, postgres_transaction, transition, mark_cancelled_refunds, reserve_intake, finalize_paid_intake, book_demo_intake, complete_intake
+from availability import add_shared, remove_shared, Conflict
 from fastapi import HTTPException
 
 
@@ -163,6 +165,57 @@ def main():
             assert control.execute('SELECT count(*) AS n FROM companion_intakes WHERE user_id=%s',(order['user_id'],)).fetchone()['n']==1
             assert control.execute("SELECT count(*) AS n FROM audit WHERE action='stripe_test_intake_booked'").fetchone()['n']==1
             print('PostgreSQL intake hold race, cross-mode exclusion, payment rollback and replay rehearsal passed.')
+            # Availability and attendance share the same schedule lock as checkout.
+            future=start+timedelta(days=30)
+            local=future.astimezone(ZoneInfo('America/New_York')).replace(tzinfo=None,hour=9,minute=0,second=0,microsecond=0)
+            local_text=local.isoformat(timespec='minutes')
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:
+                    assert add_shared(store,local_text,'discovery','1',ZoneInfo('America/New_York'),datetime.now(timezone.utc))==1
+            utc=local.replace(tzinfo=ZoneInfo('America/New_York')).astimezone(timezone.utc)
+            sid=control.execute('SELECT id FROM slots WHERE starts=%s',(utc.isoformat(),)).fetchone()['id']
+            # A separate synthetic client avoids the preceding paid intake fixture.
+            participant=control.execute("INSERT INTO users(email,name,password,role) VALUES('availability@example.test','Fixture','not-a-login','client') RETURNING id,role").fetchone()
+            barrier=Barrier(2)
+            def availability_race(action):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    try:
+                        with postgres_transaction(c) as store:
+                            if action=='withdraw':remove_shared(store,sid,datetime.now(timezone.utc))
+                            else:book_demo_intake(store,participant['id'],sid,0,'fixture')
+                        return 200
+                    except Conflict:return 409
+                    except HTTPException as exc:return exc.status_code
+            with ThreadPoolExecutor(2) as pool:assert sorted(pool.map(availability_race,('withdraw','book')))==[200,409]
+            closed=control.execute('SELECT closed FROM slots WHERE id=%s',(sid,)).fetchone()['closed']
+            booked=control.execute("SELECT count(*) AS n FROM appointments WHERE slot_id=%s AND status='booked'",(sid,)).fetchone()['n']
+            assert closed+booked==1
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:
+                    if closed:
+                        assert add_shared(store,local_text,'discovery','1',ZoneInfo('America/New_York'),datetime.now(timezone.utc))==1
+                        attendance_id=book_demo_intake(store,participant['id'],sid,0,'fixture')
+                    else:attendance_id=store.one('intake_profile',participant['id'])['appointment_id']
+                    try:complete_intake(store,participant['id'],owner,True,now=utc)
+                    except HTTPException as exc:assert exc.status_code==409
+                    else:raise AssertionError('Future attendance accepted.')
+            barrier=Barrier(2)
+            def attendance_race(action):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    try:
+                        with postgres_transaction(c) as store:
+                            if action=='complete':complete_intake(store,participant['id'],owner,True,now=utc+timedelta(minutes=30))
+                            else:transition(store,attendance_id,participant,'cancel')
+                        return 200
+                    except HTTPException as exc:return exc.status_code
+            with ThreadPoolExecutor(2) as pool:assert sorted(pool.map(attendance_race,('complete','cancel')))==[200,409]
+            print('PostgreSQL availability withdrawal/booking and attendance/cancellation races passed.')
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')
