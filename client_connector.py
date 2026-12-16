@@ -4,6 +4,7 @@ from datetime import datetime
 from fastapi import Request, HTTPException
 from fastapi.responses import JSONResponse, Response
 from request_security import bounded_body, token_equal
+from connector_protocol import decode, valid_id, MAX_BYTES
 import companion, onboarding, planner, guidance, service_control, operations
 
 SCHEMA='''CREATE TABLE IF NOT EXISTS companion_connector_tokens(
@@ -67,9 +68,10 @@ def rpc_error(i,code,msg):return {'jsonrpc':'2.0','id':i,'error':{'code':code,'m
 def rpc(a,c,uid,b):
     if type(b) is not dict or b.get('jsonrpc')!='2.0' or type(b.get('method')) is not str:return rpc_error(None,-32600,'Invalid request.')
     i=b.get('id');method=b['method'];p=b.get('params',{})
+    if type(p) is not dict:return rpc_error(None,-32600,'Invalid request.')
     if 'id' not in b:
         return None if method=='notifications/initialized' else rpc_error(None,-32600,'Request ID required.')
-    if type(i) not in (str,int) or type(p) is not dict:return rpc_error(None,-32600,'Invalid request.')
+    if not valid_id(i):return rpc_error(None,-32600,'Invalid request.')
     if method=='initialize':result={'protocolVersion':VERSION,'capabilities':{'tools':{'listChanged':False}},'serverInfo':{'name':'coaching-os-local','version':'0.30.0'},'instructions':DISCLOSURE}
     elif method=='ping':result={}
     elif method=='tools/list':result={'tools':TOOLS}
@@ -113,7 +115,7 @@ def register(a):
         # No browser-origin requests; no cookie authentication; local peer guard in app.
         if req.headers.getlist('origin'):a.fail(403,'Browser origins not supported.')
         if req.headers.get('content-type','').split(';')[0].strip().lower()!='application/json':a.fail(415,'JSON required.')
-        try:b=json.loads(await bounded_body(req,16384))
+        try:b=decode(await bounded_body(req,MAX_BYTES))
         except (ValueError,UnicodeError,RecursionError):return JSONResponse(rpc_error(None,-32700,'Invalid JSON.'),400)
         with a.db(True) as c: # consistent authorization + data snapshot; no provider call
             uid=principal(a,c,req,int(time.time()))
