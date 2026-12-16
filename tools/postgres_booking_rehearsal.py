@@ -249,6 +249,48 @@ def main():
             assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==1
             assert control.execute('SELECT count(*) AS n FROM companion_steps WHERE goal_id=%s',(ids[0],)).fetchone()['n']==6
             print('PostgreSQL profile confirmation rollback and replay rehearsal passed.')
+            # Exercise the actual shared membership service, not a duplicate SQL implementation.
+            import stripe_membership as sm
+            import companion as cp
+            member=dict(client,region='NY')
+            paid_now=int(end.timestamp())+1
+            control.execute('INSERT INTO companion_consents VALUES(%s,%s,%s)',(client['id'],cp.VERSION,paid_now))
+            barrier=Barrier(2)
+            def membership_reserve(i):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    try:
+                        with postgres_transaction(c) as store:
+                            sm.reserve_checkout(store,member,f'membership-{i}',True,str(sm.PRICE),now=paid_now)
+                        return 200
+                    except HTTPException as exc:return exc.status_code
+            with ThreadPoolExecutor(2) as pool:assert sorted(pool.map(membership_reserve,(0,1)))==[200,409]
+            mid=control.execute('SELECT id FROM stripe_membership_orders WHERE user_id=%s',(client['id'],)).fetchone()['id']
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:
+                    _,old=sm.claim_reconciliation(store,mid)
+                    _,gen=sm.claim_reconciliation(store,mid)
+                    assert sm.apply_reconciliation(store,mid,old,'active','sub_fixture','cus_fixture',paid_now+3600,1,None,paid_now)=='superseded'
+                invoice=('in_membership_fixture',paid_now,paid_now+3600,1)
+                try:
+                    with postgres_transaction(c) as store:
+                        sm.apply_reconciliation(store,mid,gen,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)
+                        raise RuntimeError('membership rollback')
+                except RuntimeError as exc:
+                    if str(exc)!='membership rollback':raise
+                assert not control.execute('SELECT 1 FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchone()
+                with postgres_transaction(c) as store:
+                    assert sm.apply_reconciliation(store,mid,gen,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)=='active'
+                    assert sm.entitlement_shared(store,client['id'],paid_now)
+                    _,pending=sm.claim_reconciliation(store,mid)
+                    sm.request_cancel(store,mid,member)
+                    assert sm.apply_reconciliation(store,mid,pending,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)=='superseded'
+                    _,fresh=sm.claim_reconciliation(store,mid)
+                    assert sm.apply_reconciliation(store,mid,fresh,'active','sub_fixture','cus_fixture',paid_now+3600,1,invoice,paid_now)=='active'
+                    assert sm.entitlement_shared(store,client['id'],paid_now)['renew']==0
+            print('PostgreSQL membership reservation, invoice rollback, entitlement and cancellation fencing rehearsal passed.')
             # Revocation and a verified intake payment must share the writer lock.
             privacy_client=control.execute("INSERT INTO users(email,name,password,role) VALUES('privacy@example.test','Fixture','not-a-login','client') RETURNING id,role").fetchone()
             privacy_start=start+timedelta(days=60)
