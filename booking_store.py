@@ -333,6 +333,9 @@ def revoke_companion(store, uid, actor, mode):
     if mode != 'withdraw' and not p:
         fail(404, 'Intake not found.')
     if p and p['appointment_status'] == 'booked':
+        appointment = store.one('appointment', p['appointment_id'])
+        if not appointment or appointment['user_id'] != uid:
+            fail(409, 'Intake appointment ownership mismatch.')
         transition(store, p['appointment_id'], actor, 'cancel')
     for key in ('privacy_connector', 'privacy_stripe_revoke', 'privacy_pending_intake',
                 'privacy_bookmarks', 'privacy_memory', 'privacy_preferences',
