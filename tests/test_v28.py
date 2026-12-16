@@ -12,7 +12,8 @@ def test_schema_rehearsal_tracks_complete_source(monkeypatch):
     monkeypatch.setenv('APP_ENV','production')
     monkeypatch.setenv('STRIPE_TEST_SECRET_KEY','synthetic-placeholder')
     objects=p.schema_objects()
-    assert sum(o[0]=='table' for o in objects)==66
+    assert sum(o[0]=='table' for o in objects)==67
+    assert any(o[0]=='table' and o[1]=='companion_coaching_feedback' for o in objects)
     assert sum(o[0]=='index' for o in objects)==9
     assert sum(o[0]=='trigger' for o in objects)==2
     ddl=p.generate(objects)
