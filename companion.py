@@ -167,7 +167,7 @@ def register(a):
                 if g('generate')=='yes' and intelligence.enabled() and topic not in ('boundary','crisis'):
                     intake=onboarding.context(c,uid);goal=planner.lookup(c,uid,gid or intake['goal_id']) if gid or intake['goal_id'] else None
                     checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,datetime.datetime.now(a.TZ).date().isoformat())
-                    snapshot=intelligence.context(goal,intake,checkin,datetime.datetime.now(a.TZ).date().isoformat(),remembered['intent'] if remembered else None)
+                    snapshot=intelligence.context(goal,intake,checkin,datetime.datetime.now(a.TZ).date().isoformat(),remembered['intent'] if remembered else None,request_minutes=conversation.explicit_minutes(msg))
                     snapshot['preferences']=personalization.effective(c,uid,intake)
                     snapshot['saved_focus']=continuity.context(c,uid,goal,now)
                     profile_binding=(u['csrf'],intake['appointment_id'],intake['revision'])
@@ -205,7 +205,7 @@ def register(a):
                     memory=intelligence.state(c,uid)
                     if not memory or memory['nonce']!=ticket:a.fail(409,'Conversation changed; please retry.')
                     checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,datetime.datetime.now(a.TZ).date().isoformat())
-                    current=intelligence.context(goal,intake,checkin,datetime.datetime.now(a.TZ).date().isoformat(),snapshot['previous_intent'])
+                    current=intelligence.context(goal,intake,checkin,datetime.datetime.now(a.TZ).date().isoformat(),snapshot['previous_intent'],request_minutes=conversation.explicit_minutes(msg))
                     current['preferences']=personalization.effective(c,uid,intake)
                     current['saved_focus']=continuity.context(c,uid,goal,int(time.time()))
                     if snapshot!=current:a.fail(409,'Planning context changed; please retry.')

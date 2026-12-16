@@ -1,4 +1,4 @@
-# Start here — Coaching OS V32
+# Start here — Coaching OS 0.43.0
 
 **Give Claude Code the prompt in [`TURNKEY_PROMPT.md`](TURNKEY_PROMPT.md).** It guides setup and operation of the existing application. This is a private synthetic product, not a commercially authorized service. No provider accounts are required for the local setup. Do not enter real customer information.
 

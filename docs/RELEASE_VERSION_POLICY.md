@@ -1,0 +1,7 @@
+# Product release policy
+
+The product version is **0.43.0**, the agreed pre-production development baseline. It is not a claim of commercial release readiness. Change the authoritative constant in release_version.py only for an explicitly approved release decision. Fixes and stabilization may be collected for a subsequent patch release; meaningful feature milestones may be collected for a later minor release. Individual PRs do not automatically increment the version. Keep historical file names and tests, consent versions, database schema and protocol identifiers separate. Do not create a release tag or change production gates merely because the baseline is recorded.
+
+This increment additionally passes an explicitly requested conversational time budget to the experimental generator and its scope reviewer as transient context. It is capped by the recorded daily availability, goal budget and unfinished milestone estimate, and is included in the existing stale-context comparison. It is not saved as a changed schedule and is not a guarantee that the generated prose obeys the budget. Default context is unchanged without an explicit recognized request.
+
+Validation: 11 isolated pytest checks of release_version.py and planning_budget.py and their two unit test modules passed locally. Exact Git blob identity is checked separately. Full-application display and mocked generation tests are included but not yet executed. Existing full regression, PostgreSQL and private pilot acceptance gates remain outstanding.
