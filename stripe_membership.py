@@ -1,5 +1,6 @@
 """Synthetic-only Stripe Billing. Invoice-backed short-lived entitlement, separate ledger."""
 import service_control
+from booking_store import BookingStore
 from request_security import bounded_body, token_equal
 import os,time,re,secrets,hmac,asyncio
 from urllib.parse import parse_qs
@@ -100,12 +101,44 @@ def paid_invoice(o,s,item,sid,cid):
     valid=charge.get('paid') is True and charge.get('status')=='succeeded' and charge.get('amount_refunded')==0 and charge.get('disputed') is False
     return (iid,start,end,int(valid))
 
+TERMINAL=('expired','canceled','incomplete_expired')
+
+
+def claim_reconciliation(store,oid):
+    """Fence concurrent provider snapshots and fail closed during retrieval."""
+    row=store.one('membership_order',oid)
+    if not row:raise ValueError('Membership order not found.')
+    o=dict(row)
+    if o['status'] in TERMINAL:return o,None
+    gen=o['generation']+1
+    if store.execute('membership_claim',gen,oid,o['generation']).rowcount!=1:
+        raise ValueError('Membership generation changed.')
+    return o,gen
+
+
+def apply_reconciliation(store,oid,gen,status,sid,cid,end,renew,inv,now):
+    """Apply a verified snapshot in the caller-owned writer transaction."""
+    r=store.one('membership_order',oid)
+    if not r or r['generation']!=gen:return 'superseded'
+    if (sid and r['subscription_id'] and r['subscription_id']!=sid) or (cid and r['customer_id'] and r['customer_id']!=cid):
+        raise ValueError('Provider mapping changed.')
+    if inv:
+        iid,start,finish,valid=inv
+        previous=store.one('membership_invoice',iid)
+        if previous and (previous['order_id']!=oid or previous['amount']!=r['amount'] or previous['period_start']!=start or previous['period_end']!=finish):
+            raise ValueError('Invoice mapping changed.')
+        store.execute('membership_invoice_upsert',iid,oid,r['amount'],start,finish,now,valid)
+    end=0 if r['revoked'] or status!='active' else end
+    renew=0 if r['revoked'] or r['cancel_requested'] or status!='active' else renew
+    if store.execute('membership_apply',status,sid,cid,end,renew,now,oid,gen).rowcount!=1:
+        raise ValueError('Membership generation changed.')
+    return status
+
+
 def reconcile(a,oid):
-    # Claim a monotonically increasing generation. Disable stale entitlement while reconciling.
     with a.db(True) as c:
-        o=dict(order(c,oid))
-        if o['status'] in ('expired','canceled','incomplete_expired'):return o['status']
-        gen=o['generation']+1;c.execute('UPDATE stripe_membership_orders SET generation=?,verified=0 WHERE id=?',(gen,oid))
+        o,gen=claim_reconciliation(BookingStore(c,'sqlite'),oid)
+        if gen is None:return o['status']
     if not o['session_id']:raise ValueError('Retry checkout creation or resolve unknown checkout manually.')
     cs=api('GET','checkout/sessions/'+o['session_id']);session_check(o,cs)
     if cs.get('status')=='open' and o['cancel_requested']:
@@ -129,15 +162,7 @@ def reconcile(a,oid):
             if inv and inv[3] and inv[1]<=int(time.time())<inv[2]:end=inv[2]
         renew=int(status=='active' and s.get('cancel_at_period_end') is False and not o['cancel_requested'])
     with a.db(True) as c:
-        r=order(c,oid)
-        if r['generation']!=gen:return 'superseded'
-        if inv:
-            iid,start,finish,valid=inv
-            previous=c.execute('SELECT * FROM stripe_membership_invoices WHERE id=?',(iid,)).fetchone()
-            if previous and (previous['order_id']!=oid or previous['period_start']!=start or previous['period_end']!=finish):raise ValueError('Invoice mapping changed.')
-            c.execute('INSERT INTO stripe_membership_invoices VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET verified=excluded.verified,valid=excluded.valid',(iid,oid,o['amount'],start,finish,int(time.time()),valid))
-        c.execute('UPDATE stripe_membership_orders SET status=?,subscription_id=COALESCE(?,subscription_id),customer_id=COALESCE(?,customer_id),period_end=?,renew=?,verified=? WHERE id=?',(status,sid,cid,0 if r['revoked'] else end,renew,int(time.time()),oid))
-        return status
+        return apply_reconciliation(BookingStore(c,'sqlite'),oid,gen,status,sid,cid,end,renew,inv,int(time.time()))
 
 def tick(a,limit=100):
     if not enabled():return {'checked':0,'errors':0}
