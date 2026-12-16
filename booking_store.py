@@ -6,6 +6,11 @@ from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 SQLITE = {
+    'demo_client': "SELECT id FROM users WHERE id=? AND role='client' AND region='NY'",
+    'demo_membership': 'SELECT * FROM companion_memberships WHERE user_id=?',
+    'demo_insert': 'INSERT INTO companion_memberships(user_id,price,period_end,renew,cycle) VALUES(?,?,?,1,?) ON CONFLICT(user_id) DO NOTHING',
+    'demo_advance': 'UPDATE companion_memberships SET price=?,period_end=?,renew=1,cycle=? WHERE user_id=? AND cycle=? AND period_end<=?',
+    'demo_charge': 'INSERT INTO companion_charges(user_id,cycle,amount,created) VALUES(?,?,?,?)',
     'access_client': "SELECT id FROM users WHERE id=? AND role='client'",
     'access_invalidate': 'UPDATE access_tokens SET used=1 WHERE user_id=? AND used=0',
     'access_insert': 'INSERT INTO access_tokens(digest,user_id,expires) VALUES(?,?,?)',

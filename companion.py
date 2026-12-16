@@ -17,10 +17,12 @@ import personalization
 import planning_response
 import continuity
 import stripe_membership
+import demo_membership
+from booking_store import BookingStore
 
 VERSION='companion-demo-v1'
-PRICE=2900
-PERIOD=30*86400
+PRICE=demo_membership.PRICE
+PERIOD=demo_membership.PERIOD
 LIMIT=40
 DISCLAIMER='You are interacting with software, not a human. This is a synthetic demonstration of a nonclinical goal-planning tool, not a psychologist, therapist, medical service, or crisis service. No person is monitoring this chat. Do not enter real or sensitive information.'
 CRISIS='I’m sorry you’re dealing with this. This tool cannot provide crisis support. If you may hurt yourself or someone else, or are in immediate danger, call 911. In the US, call or text 988 for crisis support. Consider contacting a trusted person or qualified healthcare professional now.'
@@ -76,13 +78,9 @@ def consent(a,c,uid):return bool(a.one(c,'SELECT 1 FROM companion_consents WHERE
 def membership(a,c,uid):
     if stripe_membership.managed(c,uid):return stripe_membership.entitlement(c,uid)
     return a.one(c,'SELECT * FROM companion_memberships WHERE user_id=?',uid)
-def start(a,c,uid,now):
+def start(a,c,uid,now,expected_cycle=None):
     if stripe_membership.managed(c,uid):return False
-    m=membership(a,c,uid)
-    if active(m,now):return False
-    cycle=m['cycle']+1 if m else 1
-    c.execute('INSERT INTO companion_memberships VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET price=excluded.price,period_end=excluded.period_end,renew=1,cycle=excluded.cycle',(uid,PRICE,now+PERIOD,1,cycle))
-    c.execute('INSERT INTO companion_charges VALUES(?,?,?,?)',(uid,cycle,PRICE,now));return True
+    return demo_membership.start(BookingStore(c,'sqlite'),uid,now,onboarding.VERSION,VERSION,expected_cycle)
 
 def register(a):
     def render(req,c,u,reply=None,selected=None,thread_token=None,thread_question=None,thread_history=None):
@@ -295,7 +293,7 @@ def register(a):
                 uid=a.integer(g('id'));m=membership(a,c,uid)
                 if stripe_membership.managed(c,uid):a.fail(409,'Use Stripe test billing.')
                 if not m or not m['renew'] or active(m,now) or m['cycle']!=a.integer(g('cycle')) or not consent(a,c,uid) or not onboarding.ready(c,uid):a.fail(409,'Renewal unavailable or already processed.')
-                start(a,c,uid,now);return a.redirect('/companion/admin','Simulated renewal recorded.')
+                start(a,c,uid,now,expected_cycle=m['cycle']);return a.redirect('/companion/admin','Simulated renewal recorded.')
             if u['region']!='NY':a.fail(403,'NY synthetic demo only.')
             if action=='consent':
                 if g('adult')!='yes' or g('agree')!='yes' or g('version')!=VERSION:a.fail(400,'Adult synthetic consent required.')
@@ -328,7 +326,7 @@ def register(a):
                             engagement.step_event(c,uid,gid,ordinal,int(g('done')),datetime.datetime.now(a.TZ).date())
             elif action=='cancel':
                 if stripe_membership.managed(c,uid):a.fail(409,'Use Stripe test billing.')
-                c.execute('UPDATE companion_memberships SET renew=0 WHERE user_id=?',(uid,))
+                demo_membership.cancel(BookingStore(c,'sqlite'),uid)
             elif action=='memory':
                 if g('enabled') not in ('0','1'):a.fail(400,'Invalid memory choice.')
                 if g('enabled')=='1' and (not onboarding.ready(c,uid) or not consent(a,c,uid) or not active(membership(a,c,uid),now)):a.fail(403,'Active membership and consent required.')
@@ -353,7 +351,7 @@ def register(a):
                 intelligence.forget(c,uid)
                 c.execute('DELETE FROM companion_turns WHERE user_id=?',(uid,))
             elif action=='withdraw':
-                from booking_store import BookingStore, revoke_companion
+                from booking_store import revoke_companion
                 revoke_companion(BookingStore(c,'sqlite'),uid,u,'withdraw')
             else:a.fail(404,'Unknown companion action.')
             return a.redirect('/companion')
