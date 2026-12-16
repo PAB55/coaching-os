@@ -1,5 +1,6 @@
 """Shared appointment booking logic; SQLite runtime, PostgreSQL rehearsal only."""
 from contextlib import contextmanager
+from database_runtime import postgres_rehearsal_scope
 from datetime import datetime, timezone
 import time
 from fastapi import HTTPException
@@ -225,12 +226,8 @@ def postgres_transaction(connection):
     READ COMMITTED lets a waiting writer observe the previous writer's commit.
     The coarse lock is a migration bridge, not a production concurrency design.
     """
-    with connection.transaction():
-        connection.execute('SET TRANSACTION ISOLATION LEVEL READ COMMITTED')
-        connection.execute("SET LOCAL lock_timeout = '5s'")
-        connection.execute("SET LOCAL statement_timeout = '10s'")
-        connection.execute('SELECT pg_advisory_xact_lock(62829, 1)')
-        yield BookingStore(connection, 'postgres-rehearsal')
+    with postgres_rehearsal_scope(connection) as active:
+        yield BookingStore(active, 'postgres-rehearsal')
 
 
 def intake_slot(store, uid, slot_id, now):
