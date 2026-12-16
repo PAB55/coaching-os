@@ -10,7 +10,7 @@ from threading import Barrier
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from booking_store import book, postgres_transaction
+from booking_store import book, postgres_transaction, transition, mark_cancelled_refunds, reserve_intake, finalize_paid_intake, book_demo_intake
 from fastapi import HTTPException
 
 
@@ -85,7 +85,84 @@ def main():
                     aid=book(store,slots[0],u=u,purchase=p)
                     assert aid>0
             assert count('appointments')==count('outbox')==1
+            # Cancellation and both refund ledgers must commit together.
+            control.execute("INSERT INTO companion_intake_payments(appointment_id,user_id,amount,created) VALUES(%s,%s,99,1)",(aid,u['id']))
+            control.execute("INSERT INTO stripe_intake_orders(id,user_id,slot_id,appointment_id,amount,created,expires,status) VALUES('fixture-paid',%s,%s,%s,99,1,2,'booked')",(u['id'],slots[0],aid))
+            owner=control.execute("INSERT INTO users(email,name,password,role) VALUES('owner@example.test','Owner','not-a-login','owner') RETURNING id,role").fetchone()
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                try:
+                    with postgres_transaction(c) as store:
+                        transition(store,aid,owner,'cancel',now=10)
+                        raise RuntimeError('intentional cancellation rollback')
+                except RuntimeError as exc:
+                    if str(exc)!='intentional cancellation rollback':raise
+            assert control.execute("SELECT status FROM appointments WHERE id=%s",(aid,)).fetchone()['status']=='booked'
+            assert control.execute("SELECT refunded FROM companion_intake_payments WHERE appointment_id=%s",(aid,)).fetchone()['refunded'] is None
+            assert control.execute("SELECT status FROM stripe_intake_orders WHERE id='fixture-paid'").fetchone()['status']=='booked'
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:
+                    transition(store,aid,owner,'cancel',now=20)
+                    mark_cancelled_refunds(store,aid,now=30)
+                    second=book(store,slots[1],u=u,purchase=p)
+            assert control.execute("SELECT refunded FROM companion_intake_payments WHERE appointment_id=%s",(aid,)).fetchone()['refunded']==20
+            assert control.execute("SELECT status FROM stripe_intake_orders WHERE id='fixture-paid'").fetchone()['status']=='refund_due'
+            barrier=Barrier(2)
+            def finish(action):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    try:
+                        with postgres_transaction(c) as store:transition(store,second,owner,action)
+                        return 200
+                    except HTTPException as exc:return exc.status_code
+            with ThreadPoolExecutor(2) as pool:
+                assert sorted(pool.map(finish,('cancel','complete')))==[200,409]
+            print('PostgreSQL shared cancellation, refund rollback, credit reuse and completion race rehearsal passed.')
             print('PostgreSQL shared booking concurrency, atomic rollback and payment hold rehearsal passed.')
+            # Competing checkout holds and verified payment application, using real runtime code.
+            clients=[control.execute("INSERT INTO users(email,name,password,role) VALUES(%s,'Intake fixture','not-a-login','client') RETURNING id",(f'intake{i}@example.test',)).fetchone()['id'] for i in range(2)]
+            intake_slots=[]
+            for offset in (360,390):
+                t=start+timedelta(minutes=offset)
+                intake_slots.append(control.execute("INSERT INTO slots(starts,ends,kind) VALUES(%s,%s,'discovery') RETURNING id",(t.isoformat(),(t+timedelta(hours=1)).isoformat())).fetchone()['id'])
+            barrier=Barrier(2)
+            def reserve(i):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    try:
+                        with postgres_transaction(c) as store:reserve_intake(store,clients[i],intake_slots[i],9900,f'intake-{i}')
+                        return 200
+                    except HTTPException as exc:return exc.status_code
+            with ThreadPoolExecutor(2) as pool:assert sorted(pool.map(reserve,(0,1)))==[200,409]
+            order=control.execute("SELECT * FROM stripe_intake_orders WHERE status='pending'").fetchone()
+            loser=clients[1] if order['user_id']==clients[0] else clients[0]
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                try:
+                    with postgres_transaction(c) as store:book_demo_intake(store,loser,intake_slots[0],0,'fixture')
+                except HTTPException as exc:assert exc.status_code==409
+                else:raise AssertionError('Demo booking ignored checkout hold.')
+                try:
+                    with postgres_transaction(c) as store:
+                        assert finalize_paid_intake(store,order['id'],'pi_fixture','fixture')=='booked'
+                        raise RuntimeError('intake rollback')
+                except RuntimeError as exc:
+                    if str(exc)!='intake rollback':raise
+                assert control.execute('SELECT status FROM stripe_intake_orders WHERE id=%s',(order['id'],)).fetchone()['status']=='pending'
+                assert not control.execute('SELECT 1 FROM companion_intakes WHERE user_id=%s',(order['user_id'],)).fetchone()
+            barrier=Barrier(2)
+            def payment(_):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    with postgres_transaction(c) as store:return finalize_paid_intake(store,order['id'],'pi_fixture','fixture')
+            with ThreadPoolExecutor(2) as pool:assert list(pool.map(payment,(0,1)))==['booked','booked']
+            assert control.execute('SELECT count(*) AS n FROM companion_intakes WHERE user_id=%s',(order['user_id'],)).fetchone()['n']==1
+            assert control.execute("SELECT count(*) AS n FROM audit WHERE action='stripe_test_intake_booked'").fetchone()['n']==1
+            print('PostgreSQL intake hold race, cross-mode exclusion, payment rollback and replay rehearsal passed.')
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')

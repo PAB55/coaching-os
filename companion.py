@@ -351,7 +351,8 @@ def register(a):
                 engagement.clear(c,uid)
                 p=onboarding.profile(c,uid)
                 if p and p['appointment_status']=='booked':
-                    c.execute("UPDATE appointments SET status='cancelled' WHERE id=?",(p['appointment_id'],));onboarding.refund(c,p['appointment_id'])
+                    from booking_store import BookingStore, transition
+                    transition(BookingStore(c,'sqlite'),p['appointment_id'],u,'cancel')
                 c.execute('DELETE FROM companion_intakes WHERE user_id=?',(uid,))
                 c.execute('DELETE FROM companion_goals WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_consents WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_turns WHERE user_id=?',(uid,));c.execute('UPDATE companion_memberships SET renew=0 WHERE user_id=?',(uid,))
             else:a.fail(404,'Unknown companion action.')

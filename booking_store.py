@@ -1,10 +1,23 @@
 """Shared appointment booking logic; SQLite runtime, PostgreSQL rehearsal only."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import time
 from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 SQLITE = {
+    'intake_profile': 'SELECT p.*,a.status AS appointment_status FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id WHERE p.user_id=?',
+    'unresolved_intake': "SELECT 1 FROM stripe_intake_orders WHERE user_id=? AND status IN ('pending','refund_due')",
+    'intake_order': 'SELECT * FROM stripe_intake_orders WHERE id=?',
+    'reserve_intake': "INSERT INTO stripe_intake_orders(id,user_id,slot_id,amount,created,expires,status) VALUES(?,?,?,?,?,?,'pending')",
+    'intake_appointment': "INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'booked')",
+    'delete_intake_profile': 'DELETE FROM companion_intakes WHERE user_id=?',
+    'insert_intake_profile': 'INSERT INTO companion_intakes(user_id,appointment_id,version) VALUES(?,?,?)',
+    'insert_demo_intake_payment': 'INSERT INTO companion_intake_payments(appointment_id,user_id,amount,created) VALUES(?,?,?,?)',
+    'paid_intake_booked': "UPDATE stripe_intake_orders SET status='booked',payment_intent=?,appointment_id=? WHERE id=? AND status='pending'",
+    'paid_intake_refund_due': "UPDATE stripe_intake_orders SET status='refund_due',payment_intent=? WHERE id=? AND status='pending'",
+    'intake_user_email': 'SELECT email FROM users WHERE id=?',
+    'audit': 'INSERT INTO audit(actor,action,entity) VALUES(?,?,?)',
     'slot': 'SELECT * FROM slots WHERE id=?',
     'occupied': "SELECT 1 FROM appointments WHERE slot_id=? AND status!='cancelled'",
     'held': "SELECT 1 FROM stripe_intake_orders o JOIN slots s ON s.id=o.slot_id WHERE o.status='pending' AND s.starts<? AND s.ends>?",
@@ -15,10 +28,18 @@ SQLITE = {
     'lead_booking': "SELECT 1 FROM appointments WHERE lead_id=? AND status='booked'",
     'insert': "INSERT INTO appointments(user_id,lead_id,slot_id,purchase_id,status) VALUES(?,?,?,?,'booked')",
     'outbox': "INSERT INTO outbox(recipient,kind,body,event_key,marketing) VALUES(?,?,?,?,?) ON CONFLICT(event_key) DO NOTHING",
+    'appointment': 'SELECT * FROM appointments WHERE id=?',
+    'intake': 'SELECT 1 FROM companion_intakes WHERE appointment_id=?',
+    'set_status': "UPDATE appointments SET status=? WHERE id=? AND status='booked'",
+    'stripe_refund_due': "UPDATE stripe_intake_orders SET status='refund_due' WHERE appointment_id=? AND status='booked' AND EXISTS(SELECT 1 FROM appointments WHERE id=? AND status='cancelled')",
+    'demo_refund': "UPDATE companion_intake_payments SET refunded=? WHERE appointment_id=? AND refunded IS NULL AND EXISTS(SELECT 1 FROM appointments WHERE id=? AND status='cancelled')",
+    'lead_completed': "UPDATE leads SET stage='discovery_completed' WHERE id=?",
+    'lead_followup': 'INSERT INTO tasks(lead_id,title) VALUES(?,?)',
     'lead_stage': "UPDATE leads SET stage='discovery_booked' WHERE id=?",
 }
 POSTGRES = {name: sql.replace('?', '%s') for name, sql in SQLITE.items()}
 POSTGRES['insert'] += ' RETURNING id'
+POSTGRES['intake_appointment'] += ' RETURNING id'
 
 class BookingStore:
     def __init__(self, connection, dialect):
@@ -35,7 +56,10 @@ class BookingStore:
         return self.execute(name, *params).fetchone()
 
     def insert(self, *params):
-        cursor = self.execute('insert', *params)
+        return self.insert_id('insert', *params)
+
+    def insert_id(self, name, *params):
+        cursor = self.execute(name, *params)
         return cursor.lastrowid if self.dialect == 'sqlite' else cursor.fetchone()['id']
 
 
@@ -79,6 +103,35 @@ def book(store, slot_id, u=None, lead=None, purchase=None, now=None):
     return aid
 
 
+def mark_cancelled_refunds(store, appointment_id, now=None):
+    """Record refund obligations only; no Stripe provider request is made."""
+    store.execute('stripe_refund_due', appointment_id, appointment_id)
+    store.execute('demo_refund', int(time.time()) if now is None else now, appointment_id, appointment_id)
+
+
+def transition(store, appointment_id, actor, action, now=None):
+    """Caller must authenticate actor and serialize all schedule writers."""
+    if action not in ('cancel','complete') or actor['role'] not in ('owner','client'):
+        fail(400, 'Invalid appointment transition.')
+    if action == 'complete' and actor['role'] != 'owner':
+        fail(403, 'Owner required.')
+    appointment = store.one('appointment', appointment_id)
+    if not appointment or (actor['role']=='client' and appointment['user_id'] != actor['id']):
+        fail(404, 'Appointment not found.')
+    if appointment['status'] != 'booked':
+        fail(409, 'Appointment is not booked.')
+    if action == 'complete' and store.one('intake', appointment_id):
+        fail(409, 'Complete companion intake through its attendance workflow.')
+    result = store.execute('set_status', 'completed' if action=='complete' else 'cancelled', appointment_id)
+    if result.rowcount != 1:
+        fail(409, 'Appointment changed.')
+    if action == 'cancel':
+        mark_cancelled_refunds(store, appointment_id, now)
+    elif appointment['lead_id']:
+        store.execute('lead_completed', appointment['lead_id'])
+        store.execute('lead_followup', appointment['lead_id'], 'Follow up on discovery session')
+
+
 @contextmanager
 def postgres_transaction(connection):
     """Disposable rehearsal only; all participating writers use the same lock.
@@ -92,3 +145,71 @@ def postgres_transaction(connection):
         connection.execute("SET LOCAL statement_timeout = '10s'")
         connection.execute('SELECT pg_advisory_xact_lock(62829, 1)')
         yield BookingStore(connection, 'postgres-rehearsal')
+
+
+def intake_slot(store, uid, slot_id, now):
+    """Shared synthetic intake slot validation; caller owns transaction."""
+    profile = store.one('intake_profile', uid)
+    if (profile and profile['appointment_status'] != 'cancelled') or store.one('unresolved_intake', uid):
+        fail(409, 'Resolve existing intake order or appointment first.')
+    slot = store.one('slot', slot_id)
+    if not slot or slot['closed'] or slot['kind'] != 'discovery' or slot['starts'] <= now.isoformat():
+        fail(409, 'Slot unavailable.')
+    if store.one('overlap', slot['ends'], slot['starts']) or store.one('held', slot['ends'], slot['starts']):
+        fail(409, 'Slot unavailable.')
+    return slot
+
+
+def reserve_intake(store, uid, slot_id, fee, order_id, now=None):
+    """Create a durable test checkout hold before leaving the transaction."""
+    now = datetime.now(timezone.utc) if now is None else now
+    if type(fee) is not int or not 50 <= fee <= 100000:
+        fail(409, 'Invalid test intake fee.')
+    slot = intake_slot(store, uid, slot_id, now)
+    created = int(now.timestamp())
+    expires = created + 3600
+    if datetime.fromisoformat(slot['starts']).timestamp() <= expires:
+        fail(409, 'Select a slot more than one hour away.')
+    store.execute('reserve_intake', order_id, uid, slot_id, fee, created, expires)
+    return order_id
+
+
+def create_intake(store, uid, slot_id, version, message):
+    aid = store.insert_id('intake_appointment', uid, slot_id)
+    store.execute('delete_intake_profile', uid)
+    store.execute('insert_intake_profile', uid, aid, version)
+    user = store.one('intake_user_email', uid)
+    store.execute('outbox', user['email'], 'appointment', message, f'appointment:{aid}', 0)
+    return aid
+
+
+def book_demo_intake(store, uid, slot_id, fee, version, now=None):
+    now = datetime.now(timezone.utc) if now is None else now
+    intake_slot(store, uid, slot_id, now)
+    aid = create_intake(store, uid, slot_id, version, 'A synthetic companion intake appointment was scheduled.')
+    if fee:
+        store.execute('insert_demo_intake_payment', aid, uid, fee, int(now.timestamp()))
+    return aid
+
+
+def finalize_paid_intake(store, order_id, payment_intent, version, now=None):
+    """Apply an already verified Stripe test payment; never calls a provider."""
+    now = datetime.now(timezone.utc) if now is None else now
+    order = store.one('intake_order', order_id)
+    if not order:
+        fail(404, 'Order not found.')
+    if order['status'] != 'pending':
+        return order['status']
+    slot = store.one('slot', order['slot_id'])
+    profile = store.one('intake_profile', order['user_id'])
+    conflict = not slot or store.one('overlap', slot['ends'], slot['starts'])
+    if (order['cancel_requested'] or conflict or slot['closed'] or slot['kind'] != 'discovery'
+            or (profile and profile['appointment_status'] != 'cancelled') or slot['starts'] <= now.isoformat()):
+        store.execute('paid_intake_refund_due', payment_intent, order_id)
+        return 'refund_due'
+    aid = create_intake(store, order['user_id'], order['slot_id'], version, 'Test-mode paid intake booked.')
+    result = store.execute('paid_intake_booked', payment_intent, aid, order_id)
+    if result.rowcount != 1:
+        fail(409, 'Order changed.')
+    store.execute('audit', None, 'stripe_test_intake_booked', order_id)
+    return 'booked'

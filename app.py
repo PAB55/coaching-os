@@ -299,16 +299,8 @@ async def mutate(req:Request,action:str):
             c.execute('INSERT OR IGNORE INTO acceptances(user_id,version) VALUES(?,?)',(uid,ver))
         elif action=='book':book(c,id_('slot'),u=u,purchase=id_('purchase'))
         elif action in ('cancel','owner_cancel','complete'):
-            a=getrow(c,'appointments',id_())
-            if action=='cancel' and a['user_id']!=uid:fail(404,'Appointment not found.')
-            if a['status']!='booked':fail(409,'Appointment is not booked.')
-            if action=='complete' and one(c,'SELECT 1 FROM companion_intakes WHERE appointment_id=?',a['id']):fail(409,'Complete companion intake through its attendance workflow.')
-            c.execute('UPDATE appointments SET status=? WHERE id=?',('completed' if action=='complete' else 'cancelled',a['id']))
-            if action!='complete':
-                import onboarding
-                onboarding.refund(c,a['id'])
-            if action=='complete' and a['lead_id']:
-                c.execute("UPDATE leads SET stage='discovery_completed' WHERE id=?",(a['lead_id'],));c.execute('INSERT INTO tasks(lead_id,title) VALUES(?,?)',(a['lead_id'],'Follow up on discovery session'))
+            from booking_store import BookingStore, transition
+            transition(BookingStore(c,'sqlite'),id_(),u,'complete' if action=='complete' else 'cancel')
         elif action in ('task_add','assign_task'):
             owner_id=uid if action=='task_add' else id_('user')
             if getrow(c,'users',owner_id)['role']!='client':fail(400,'Client required.')

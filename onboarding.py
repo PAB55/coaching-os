@@ -19,9 +19,8 @@ def demo_fee():
     return int(raw)
 
 def refund(c,appointment_id,now=None):
-    c.execute("UPDATE stripe_intake_orders SET status='refund_due' WHERE appointment_id=? AND status='booked' AND EXISTS(SELECT 1 FROM appointments WHERE id=? AND status='cancelled')",(appointment_id,appointment_id))
-    # Idempotent: one full synthetic refund, exclusively for a cancelled booking.
-    c.execute("UPDATE companion_intake_payments SET refunded=? WHERE appointment_id=? AND refunded IS NULL AND EXISTS(SELECT 1 FROM appointments WHERE id=? AND status='cancelled')",(int(time.time()) if now is None else now,appointment_id,appointment_id))
+    from booking_store import BookingStore, mark_cancelled_refunds
+    mark_cancelled_refunds(BookingStore(c,'sqlite'),appointment_id,now)
 
 def profile(c,uid):
     return c.execute('SELECT p.*,a.status AS appointment_status,s.starts,s.ends FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id JOIN slots s ON s.id=a.slot_id WHERE p.user_id=?',(uid,)).fetchone()
@@ -66,14 +65,8 @@ def register(a):
                 if g('agree')!='yes':a.fail(400,'Consent to structured planning intake required.')
                 fee=demo_fee()
                 if fee and (g('pay')!='yes' or g('amount')!=str(fee)):a.fail(409,'Review and confirm the current simulated session fee.')
-                if p and p['appointment_status']!='cancelled':a.fail(409,'An intake already exists. Contact the owner or cancel a pending booking.')
-                sid=a.integer(g('slot'));s=next((s for s in available(a,c) if s['id']==sid),None)
-                if not s:a.fail(409,'Slot unavailable.')
-                aid=c.execute("INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'booked')",(uid,sid)).lastrowid
-                c.execute('DELETE FROM companion_intakes WHERE user_id=?',(uid,))
-                c.execute('INSERT INTO companion_intakes(user_id,appointment_id,version) VALUES(?,?,?)',(uid,aid,VERSION))
-                if fee:c.execute('INSERT INTO companion_intake_payments(appointment_id,user_id,amount,created) VALUES(?,?,?,?)',(aid,uid,fee,int(time.time())))
-                a.job(c,u['email'],'appointment','A synthetic companion intake appointment was scheduled.',f'appointment:{aid}')
+                from booking_store import BookingStore, book_demo_intake
+                book_demo_intake(BookingStore(c,'sqlite'),uid,a.integer(g('slot')),fee,VERSION)
             elif not p:a.fail(404,'Intake not found.')
             elif action=='complete':
                 if p['appointment_status']!='booked' or p['ends']>now or g('attended')!='yes':a.fail(409,'The booked session must have ended and attendance must be confirmed.')
@@ -103,7 +96,8 @@ def register(a):
                 import engagement
                 engagement.clear(c,uid)
                 if p['appointment_status']=='booked':
-                    c.execute("UPDATE appointments SET status='cancelled' WHERE id=?",(p['appointment_id'],));refund(c,p['appointment_id'])
+                    from booking_store import BookingStore, transition
+                    transition(BookingStore(c,'sqlite'),p['appointment_id'],u,'cancel')
                 if p['goal_id']:c.execute('DELETE FROM companion_goals WHERE id=? AND user_id=?',(p['goal_id'],uid))
                 c.execute('DELETE FROM companion_intakes WHERE user_id=?',(uid,));c.execute('UPDATE companion_memberships SET renew=0 WHERE user_id=?',(uid,))
             a.audit(c,u,'companion_intake_'+action,uid)
