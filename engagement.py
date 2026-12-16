@@ -129,6 +129,10 @@ def register(a):
                 c.execute('INSERT INTO companion_course_catalog VALUES(?,?) ON CONFLICT(course) DO UPDATE SET enabled=excluded.enabled',(course,int(g('enabled'))));a.audit(c,u,'demo_course_visibility',course);return a.redirect('/development/admin')
             if action=='reminders' and g('cadence')=='off':
                 mutations.reminders(store,uid,'off');return a.redirect('/development')
+            if action=='feedback_delete':
+                if g('confirm')!='yes':a.fail(400,'Confirm deletion of your coaching feedback.')
+                c.execute('DELETE FROM companion_coaching_feedback WHERE user_id=?',(uid,))
+                return a.redirect('/development')
             if not eligible(a,c,uid):a.fail(403,'Confirmed intake, consent and active membership required.')
             if action=='checkin':
                 available=a.integer(g('available'),0,120);worked=a.integer(g('worked'),0,240)
@@ -145,8 +149,6 @@ def register(a):
                 except ValueError as e:a.fail(400,str(e))
                 except RuntimeError as e:a.fail(409,str(e))
                 return a.redirect('/development?strategy='+strategy)
-            elif action=='feedback_delete':
-                c.execute('DELETE FROM companion_coaching_feedback WHERE user_id=?',(uid,))
             elif action=='review':
                 gid=a.integer(g('goal'));decision=g('decision')
                 if g('confirm')!='yes':a.fail(400,'Confirm your review choice.')
