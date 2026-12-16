@@ -60,7 +60,10 @@ def test_feedback_deleted_on_privacy_lifecycle(env,mode):
         assert chat(c,'withdraw').status_code==303
     else:
         from test_onboarding import intake_post
-        assert intake_post(c,'reset').status_code==303 if mode=='reset' else intake_post(owner,'revoke',user=uid).status_code==303
+        if mode=='reset':
+            assert intake_post(c,'reset').status_code==303
+        else:
+            assert intake_post(owner,'revoke',user=uid).status_code==303
     assert not c.get('/portal/export').json()['companion_coaching_feedback']
 
 
@@ -68,7 +71,8 @@ def test_selected_goal_and_safety_take_precedence(env):
     c=login('client@example.test',env);setup(c,env);checkin(c)
     uid=c.get('/portal/export').json()['profile']['id'];day=engagement.today(a)
     with a.db(True) as db:
-        gid=planner.make_plan(db,uid,'routine',30,30,day)
+        gid=planner.make_plan(db,uid,'career',30,30,day)
+        db.execute('UPDATE companion_steps SET due=? WHERE goal_id=?',((day+timedelta(days=29)).isoformat(),gid))
         selected=planner.lookup(db,uid,gid)
     reply=chat(c,'chat',message='Adapt my coaching plan',goal=gid)
     assert reply.status_code==200 and selected['steps'][0]['title'] in reply.text
