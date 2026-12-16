@@ -126,3 +126,20 @@ def rehearse_auth(control, connect, schema):
         assert sessions.identity(store, browser, now=now) is None
     assert not control.execute('SELECT 1 FROM mfa_recovery WHERE user_id=%s', (enrollment_uid,)).fetchone()
     print('PostgreSQL enrollment rollback, concurrent activation and disable rehearsal passed.')
+
+    # Owner-issued codes remain synthetic. Race two redemptions with one code.
+    import access_recovery as access
+    with postgres_transaction(control) as store:
+        reset_browser = sessions.issue(store, enrollment_uid, now=now)
+        superseded = access.issue(store, enrollment_uid, now)
+        reset_code = access.issue(store, enrollment_uid, now+1)
+        assert not access.redeem(store, superseded, 'fixture-password', lambda _: 'fixture-hash', now+1)
+    def redeem_reset(store):
+        return access.redeem(store, reset_code, 'fixture-password', lambda _: 'fixture-hash', now+2)
+    assert sorted(race(redeem_reset)) == [False, True]
+    with postgres_transaction(control) as store:
+        assert sessions.identity(store, reset_browser, now=now+2) is None
+        pending_reset = access.issue(store, enrollment_uid, now+2)
+        access.change_password(store, enrollment_uid, 'fixture-changed-hash')
+        assert not access.redeem(store, pending_reset, 'fixture-password', lambda _: 'fixture-hash', now+3)
+    print('PostgreSQL access-code rotation, redemption race and password-change invalidation rehearsal passed.')
