@@ -79,17 +79,8 @@ def register(a):
             elif action=='confirm':
                 confirm_profile(BookingStore(c,'sqlite'),uid,u,g('revision'),g('appointment'),g('agree')=='yes',datetime.now(a.TZ).date())
             elif action in ('reset','revoke'):
-                import client_connector
-                client_connector.revoke(c,uid)
-                import stripe_membership
-                stripe_membership.revoke(c,uid)
-                import engagement
-                engagement.clear(c,uid)
-                if p['appointment_status']=='booked':
-                    from booking_store import transition
-                    transition(BookingStore(c,'sqlite'),p['appointment_id'],u,'cancel')
-                if p['goal_id']:c.execute('DELETE FROM companion_goals WHERE id=? AND user_id=?',(p['goal_id'],uid))
-                c.execute('DELETE FROM companion_intakes WHERE user_id=?',(uid,));c.execute('UPDATE companion_memberships SET renew=0 WHERE user_id=?',(uid,))
+                from booking_store import revoke_companion
+                revoke_companion(BookingStore(c,'sqlite'),uid,u,action)
             a.audit(c,u,'companion_intake_'+action,uid)
             return a.redirect('/onboarding/admin' if owner_action else '/onboarding')
 

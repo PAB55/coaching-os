@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from booking_store import book, postgres_transaction, transition, mark_cancelled_refunds, reserve_intake, finalize_paid_intake, book_demo_intake, complete_intake
+from booking_store import book, postgres_transaction, transition, mark_cancelled_refunds, reserve_intake, finalize_paid_intake, book_demo_intake, complete_intake, revoke_companion
 from availability import add_shared, remove_shared, Conflict
 from fastapi import HTTPException
 import onboarding as ob
@@ -249,6 +249,38 @@ def main():
             assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==1
             assert control.execute('SELECT count(*) AS n FROM companion_steps WHERE goal_id=%s',(ids[0],)).fetchone()['n']==6
             print('PostgreSQL profile confirmation rollback and replay rehearsal passed.')
+            # Revocation and a verified intake payment must share the writer lock.
+            privacy_client=control.execute("INSERT INTO users(email,name,password,role) VALUES('privacy@example.test','Fixture','not-a-login','client') RETURNING id,role").fetchone()
+            privacy_start=start+timedelta(days=60)
+            privacy_slot=control.execute("INSERT INTO slots(starts,ends,kind) VALUES(%s,%s,'discovery') RETURNING id",(privacy_start.isoformat(),(privacy_start+timedelta(minutes=30)).isoformat())).fetchone()['id']
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:
+                    reserve_intake(store,privacy_client['id'],privacy_slot,9900,'privacy-fixture')
+                try:
+                    with postgres_transaction(c) as store:
+                        revoke_companion(store,client['id'],client,'withdraw')
+                        raise RuntimeError('privacy rollback')
+                except RuntimeError as exc:
+                    if str(exc)!='privacy rollback':raise
+                assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==1
+            barrier=Barrier(2)
+            def privacy_race(action):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    with postgres_transaction(c) as store:
+                        if action=='withdraw':revoke_companion(store,privacy_client['id'],privacy_client,'withdraw')
+                        else:finalize_paid_intake(store,'privacy-fixture','pi_privacy',ob.VERSION)
+            with ThreadPoolExecutor(2) as pool:list(pool.map(privacy_race,('withdraw','paid')))
+            assert control.execute("SELECT status FROM stripe_intake_orders WHERE id='privacy-fixture'").fetchone()['status']=='refund_due'
+            assert not control.execute('SELECT 1 FROM companion_intakes WHERE user_id=%s',(privacy_client['id'],)).fetchone()
+            assert not control.execute("SELECT 1 FROM appointments WHERE user_id=%s AND status='booked'",(privacy_client['id'],)).fetchone()
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:revoke_companion(store,client['id'],client,'withdraw')
+            assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==0
+            print('PostgreSQL consent withdrawal rollback and payment race rehearsal passed.')
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')

@@ -343,17 +343,7 @@ def register(a):
                 intelligence.forget(c,uid)
                 c.execute('DELETE FROM companion_turns WHERE user_id=?',(uid,))
             elif action=='withdraw':
-                import client_connector
-                client_connector.revoke(c,uid)
-                stripe_membership.revoke(c,uid)
-                c.execute("UPDATE stripe_intake_orders SET cancel_requested=1 WHERE user_id=? AND status='pending'",(uid,))
-                import engagement
-                engagement.clear(c,uid)
-                p=onboarding.profile(c,uid)
-                if p and p['appointment_status']=='booked':
-                    from booking_store import BookingStore, transition
-                    transition(BookingStore(c,'sqlite'),p['appointment_id'],u,'cancel')
-                c.execute('DELETE FROM companion_intakes WHERE user_id=?',(uid,))
-                c.execute('DELETE FROM companion_goals WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_consents WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_turns WHERE user_id=?',(uid,));c.execute('UPDATE companion_memberships SET renew=0 WHERE user_id=?',(uid,))
+                from booking_store import BookingStore, revoke_companion
+                revoke_companion(BookingStore(c,'sqlite'),uid,u,'withdraw')
             else:a.fail(404,'Unknown companion action.')
             return a.redirect('/companion')

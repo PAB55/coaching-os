@@ -19,6 +19,25 @@ SQLITE = {
     'reserve_intake': "INSERT INTO stripe_intake_orders(id,user_id,slot_id,amount,created,expires,status) VALUES(?,?,?,?,?,?,'pending')",
     'intake_appointment': "INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'booked')",
     'delete_intake_profile': 'DELETE FROM companion_intakes WHERE user_id=?',
+    'privacy_user': "SELECT id FROM users WHERE id=? AND role='client'",
+    'privacy_connector': 'DELETE FROM companion_connector_tokens WHERE user_id=?',
+    'privacy_stripe_revoke': "UPDATE stripe_membership_orders SET revoked=1,cancel_requested=1,period_end=0,renew=0,generation=generation+1 WHERE user_id=? AND status NOT IN ('expired','canceled','incomplete_expired') AND (revoked=0 OR cancel_requested=0 OR period_end<>0 OR renew<>0)",
+    'privacy_pending_intake': "UPDATE stripe_intake_orders SET cancel_requested=1 WHERE user_id=? AND status='pending'",
+    'privacy_bookmarks': 'DELETE FROM companion_bookmarks WHERE user_id=?',
+    'privacy_memory': 'DELETE FROM companion_memory WHERE user_id=?',
+    'privacy_preferences': 'DELETE FROM companion_preferences WHERE user_id=?',
+    'privacy_turns': 'DELETE FROM companion_turns WHERE user_id=?',
+    'privacy_reviews': 'DELETE FROM companion_goal_reviews WHERE user_id=?',
+    'privacy_checkins': 'DELETE FROM companion_checkins WHERE user_id=?',
+    'privacy_events': 'DELETE FROM companion_step_events WHERE user_id=?',
+    'privacy_progress': 'DELETE FROM companion_course_progress WHERE user_id=?',
+    'privacy_enrollments': 'DELETE FROM companion_enrollments WHERE user_id=?',
+    'privacy_reminders': 'DELETE FROM companion_reminder_prefs WHERE user_id=?',
+    'privacy_outbox': "UPDATE outbox SET status='suppressed' WHERE kind='companion_reminder' AND status='queued' AND recipient=(SELECT email FROM users WHERE id=?)",
+    'privacy_intake_goal': 'DELETE FROM companion_goals WHERE id=? AND user_id=?',
+    'privacy_goals': 'DELETE FROM companion_goals WHERE user_id=?',
+    'privacy_consents': 'DELETE FROM companion_consents WHERE user_id=?',
+    'privacy_demo_renew': 'UPDATE companion_memberships SET renew=0 WHERE user_id=?',
     'insert_intake_profile': 'INSERT INTO companion_intakes(user_id,appointment_id,version) VALUES(?,?,?)',
     'insert_demo_intake_payment': 'INSERT INTO companion_intake_payments(appointment_id,user_id,amount,created) VALUES(?,?,?,?)',
     'paid_intake_booked': "UPDATE stripe_intake_orders SET status='booked',payment_intent=?,appointment_id=? WHERE id=? AND status='pending'",
@@ -242,3 +261,39 @@ def complete_intake(store, uid, actor, attended, now=None):
         fail(409, 'The booked session must have ended and attendance must be confirmed.')
     if store.execute('set_status', 'completed', profile['appointment_id']).rowcount != 1:
         fail(409, 'Appointment changed.')
+
+
+
+def revoke_companion(store, uid, actor, mode):
+    """Revoke locally under the shared writer lock; never call a billing provider.
+
+    A profile reset removes its generated goal, not unrelated goals or consent.
+    Full withdrawal additionally removes all companion goals and consent. Billing
+    evidence and rate-limit counters are retained, not treated as personal plans.
+    """
+    if mode not in ('reset', 'revoke', 'withdraw'):
+        fail(400, 'Invalid privacy action.')
+    if mode == 'revoke':
+        if actor['role'] != 'owner':
+            fail(403, 'Owner required.')
+    elif actor['role'] != 'client' or actor['id'] != uid:
+        fail(403, 'Client required.')
+    if not store.one('privacy_user', uid):
+        fail(404, 'Client not found.')
+    p = store.one('profile_full', uid)
+    if mode != 'withdraw' and not p:
+        fail(404, 'Intake not found.')
+    if p and p['appointment_status'] == 'booked':
+        transition(store, p['appointment_id'], actor, 'cancel')
+    for key in ('privacy_connector', 'privacy_stripe_revoke', 'privacy_pending_intake',
+                'privacy_bookmarks', 'privacy_memory', 'privacy_preferences',
+                'privacy_turns', 'privacy_reviews', 'privacy_checkins', 'privacy_events',
+                'privacy_progress', 'privacy_enrollments', 'privacy_reminders', 'privacy_outbox'):
+        store.execute(key, uid)
+    store.execute('delete_intake_profile', uid)
+    if mode == 'withdraw':
+        store.execute('privacy_goals', uid)
+        store.execute('privacy_consents', uid)
+    elif p['goal_id']:
+        store.execute('privacy_intake_goal', p['goal_id'], uid)
+    store.execute('privacy_demo_renew', uid)
