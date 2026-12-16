@@ -5,9 +5,9 @@ ROOT=Path(__file__).resolve().parents[1]
 def quick_tests(root=ROOT):
     # Include every versioned test from V22 onward, including suffixed modules.
     paths = []
-    for path in (root / 'tests').glob('test_v*.py'):
+    for path in (root / 'tests').glob('test_*.py'):
         match = re.fullmatch(r'test_v(\d+)(?:_.*)?\.py', path.name)
-        if match and int(match[1]) >= 22:
+        if (match and int(match[1]) >= 22) or path.name.startswith('test_release_'):
             paths.append(path.relative_to(root).as_posix())
     if not paths:
         raise RuntimeError('No recent versioned tests found.')

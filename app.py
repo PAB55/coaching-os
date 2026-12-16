@@ -1,5 +1,6 @@
 """Coaching OS — loopback-only synthetic sandbox. No live providers or external sends."""
 from request_security import bounded_body, token_equal
+from release_version import VERSION as PRODUCT_VERSION
 from booking_store import BookingStore
 import session_store
 import access_recovery
@@ -23,9 +24,10 @@ PILOT_POLICY=None
 TZ=ZoneInfo('America/New_York')
 STAGES=['new','contacted','discovery_booked','discovery_completed','offer_sent','converted','closed_lost','referred_out','unsubscribed']
 INTERESTS=['Professional goal planning','Career planning','Project accountability','Educational workshop']
-app=FastAPI(docs_url=None,redoc_url=None,openapi_url=None)
+app=FastAPI(version=PRODUCT_VERSION,docs_url=None,redoc_url=None,openapi_url=None)
 app.mount('/static',StaticFiles(directory=ROOT/'static'),name='static')
 j=Environment(loader=FileSystemLoader(ROOT/'templates'),autoescape=select_autoescape(['html']))
+j.globals['product_version']=PRODUCT_VERSION
 j.filters['money']=lambda x:f'${(x or 0)/100:,.2f}'
 j.filters['local']=lambda x:datetime.fromisoformat(x).astimezone(TZ).strftime('%a %b %d · %I:%M %p ET')
 
