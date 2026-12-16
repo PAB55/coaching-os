@@ -46,7 +46,8 @@ def recommend(c,uid,day,minutes=None,blocker=None):
 def adjustment_context(c,uid,day,strategy,checkin,comparison,history):
     intake=onboarding.context(c,uid)
     prefs=personalization.effective(c,uid,intake)
-    adjustment=adaptive_coaching.recommend(comparison,checkin,history,prefs)
+    prior=coaching_feedback.prior_for_goal(c,uid,day,comparison)
+    adjustment=adaptive_coaching.recommend(comparison,checkin,history,prefs,prior)
     binding=[intake['appointment_id'],intake['revision']] if intake else None
     feedback=coaching_feedback.context(uid,day,comparison,checkin,strategy,adjustment,binding)
     return adjustment,feedback
