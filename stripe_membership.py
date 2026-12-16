@@ -62,6 +62,21 @@ def session_check(o,s):
     ident(s.get('id'),'cs_test_')
     if s.get('livemode') is not False or s.get('mode')!='subscription' or s.get('client_reference_id')!=o['id'] or s.get('currency')!='usd' or s.get('amount_total')!=o['amount'] or (o['session_id'] and s['id']!=o['session_id']):raise ValueError('Checkout mismatch.')
 
+def reserve_checkout(store,actor,oid,confirmed,amount,now=None):
+    """Reserve one test order under the shared writer lock; no provider calls."""
+    import onboarding,companion
+    from datetime import datetime,timezone
+    now=int(time.time()) if now is None else now
+    if actor['role']!='client' or actor['region']!='NY' or confirmed is not True or amount!=str(PRICE):
+        raise HTTPException(403,'Confirmed onboarding and billing consent required.')
+    uid=actor['id'];p=store.one('profile_full',uid)
+    if not p or p['appointment_status']!='completed' or p['version']!=onboarding.VERSION or not p['approved'] or not p['confirmed'] or p['ends']>datetime.fromtimestamp(now,timezone.utc).isoformat() or not store.one('membership_consent',uid,companion.VERSION):
+        raise HTTPException(403,'Confirmed onboarding and billing consent required.')
+    if store.one('membership_open',uid):raise HTTPException(409,'Existing subscription or pending checkout.')
+    store.execute('membership_reserve',oid,uid,PRICE,now,now+3600,p['appointment_id'],p['revision'])
+    return oid
+
+
 def bind_session(store,oid,s):
     """Retain a verified test checkout ID even if cancellation raced creation."""
     r=store.one('membership_order',oid)
@@ -242,11 +257,7 @@ def register(a):
             elif action=='start':
                 if service_control.paused(c):a.fail(503,'New membership checkout temporarily paused.')
                 control_snapshot=service_control.state(c)
-                p=onboarding.context(c,uid)
-                if u['role']!='client' or u['region']!='NY' or not p or not cp.consent(a,c,uid) or f.get('confirm')!='yes' or f.get('amount')!=str(PRICE):a.fail(403,'Confirmed onboarding and billing consent required.')
-                r=owned(c,uid)
-                if r and r['status'] not in ('expired','canceled','incomplete_expired'):a.fail(409,'Existing subscription or pending checkout.')
-                oid=secrets.token_hex(24);now=int(time.time());c.execute('INSERT INTO stripe_membership_orders(id,user_id,amount,created,expires,appointment_id,revision) VALUES(?,?,?,?,?,?,?)',(oid,uid,PRICE,now,now+3600,p['appointment_id'],p['revision']))
+                oid=reserve_checkout(BookingStore(c,'sqlite'),u,secrets.token_hex(24),f.get('confirm')=='yes',f.get('amount'))
             elif action in ('refresh','retry','cancel'):
                 oid=f.get('order','');r=order(c,oid)
                 if not r or (u['role']=='client' and r['user_id']!=uid):a.fail(404,'Membership not found.')
