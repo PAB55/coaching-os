@@ -7,9 +7,9 @@ SET LOCAL search_path = coaching_rehearsal, pg_catalog;
 DO $$
 DECLARE
     uid bigint; uid2 bigint; lid bigint; sid bigint; aid bigint; aid2 bigint;
-    pid bigint; pch bigint; sub bigint; gid bigint;
+    pid bigint; pch bigint; sub bigint; gid bigint; gid2 bigint;
 BEGIN
-    IF (SELECT count(*) FROM pg_tables WHERE schemaname='coaching_rehearsal') <> 66 THEN
+    IF (SELECT count(*) FROM pg_tables WHERE schemaname='coaching_rehearsal') <> 67 THEN
         RAISE EXCEPTION 'unexpected table count';
     END IF;
     INSERT INTO users(email,name,password,role) VALUES ('client@example.test','Fixture','not-a-login','client') RETURNING id INTO uid;
@@ -59,6 +59,74 @@ BEGIN
         RAISE EXCEPTION 'orphan step accepted';
     EXCEPTION WHEN foreign_key_violation THEN NULL;
     END;
+    -- Feedback: same-day uniqueness, default, checked values and scoped cascades.
+    INSERT INTO companion_goals(user_id,domain,days,minutes,created,due) VALUES (uid,'career',30,15,'2030-01-01','2030-01-31') RETURNING id INTO gid;
+    INSERT INTO companion_goals(user_id,domain,days,minutes,created,due) VALUES (uid2,'career',30,15,'2030-01-01','2030-01-31') RETURNING id INTO gid2;
+    INSERT INTO companion_checkins(user_id,day,available,worked,status,blocker) VALUES
+        (uid,'2030-01-03',15,0,'planned','time'),(uid2,'2030-01-03',15,0,'planned','time');
+    INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token)
+        VALUES(uid,'2030-01-03',gid,'time','helpful','synthetic');
+    IF (SELECT tactic FROM companion_coaching_feedback WHERE user_id=uid) IS DISTINCT FROM 'unspecified' THEN
+        RAISE EXCEPTION 'feedback default attribution';
+    END IF;
+    BEGIN
+        INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token)
+            VALUES(uid,'2030-01-03',gid,'time','helpful','synthetic');
+        RAISE EXCEPTION 'duplicate daily feedback accepted';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE companion_coaching_feedback SET rating='invalid' WHERE user_id=uid;
+        RAISE EXCEPTION 'invalid feedback rating accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE companion_coaching_feedback SET blocker='invalid' WHERE user_id=uid;
+        RAISE EXCEPTION 'invalid feedback blocker accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE companion_coaching_feedback SET tactic='invalid' WHERE user_id=uid;
+        RAISE EXCEPTION 'invalid feedback tactic accepted';
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE companion_coaching_feedback SET day='2030-01-04' WHERE user_id=uid;
+        RAISE EXCEPTION 'feedback without check-in accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    BEGIN
+        UPDATE companion_coaching_feedback SET goal_id=gid2+1000000 WHERE user_id=uid;
+        RAISE EXCEPTION 'feedback without goal accepted';
+    EXCEPTION WHEN foreign_key_violation THEN NULL;
+    END;
+    INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token,tactic)
+        VALUES(uid2,'2030-01-03',gid2,'time','not_helpful','synthetic','alternative_v1');
+    -- Test rollback of each parent cascade inside a PL/pgSQL subtransaction.
+    BEGIN
+        DELETE FROM companion_checkins WHERE user_id=uid AND day='2030-01-03';
+        IF EXISTS(SELECT 1 FROM companion_coaching_feedback WHERE user_id=uid) OR NOT EXISTS(SELECT 1 FROM companion_coaching_feedback WHERE user_id=uid2) THEN
+            RAISE EXCEPTION 'feedback check-in cascade not scoped';
+        END IF;
+        RAISE EXCEPTION USING ERRCODE='P1234', MESSAGE='intentional feedback rollback';
+    EXCEPTION WHEN SQLSTATE 'P1234' THEN NULL;
+    END;
+    IF (SELECT count(*) FROM companion_coaching_feedback) <> 2 THEN RAISE EXCEPTION 'feedback check-in rollback failed'; END IF;
+    BEGIN
+        DELETE FROM companion_goals WHERE id=gid2;
+        IF EXISTS(SELECT 1 FROM companion_coaching_feedback WHERE user_id=uid2) OR NOT EXISTS(SELECT 1 FROM companion_coaching_feedback WHERE user_id=uid) THEN
+            RAISE EXCEPTION 'feedback goal cascade not scoped';
+        END IF;
+        RAISE EXCEPTION USING ERRCODE='P1234', MESSAGE='intentional feedback rollback';
+    EXCEPTION WHEN SQLSTATE 'P1234' THEN NULL;
+    END;
+    IF (SELECT count(*) FROM companion_coaching_feedback) <> 2 THEN RAISE EXCEPTION 'feedback goal rollback failed'; END IF;
+    DELETE FROM companion_checkins WHERE user_id=uid AND day='2030-01-03';
+    IF EXISTS(SELECT 1 FROM companion_coaching_feedback WHERE user_id=uid) OR NOT EXISTS(SELECT 1 FROM companion_coaching_feedback WHERE user_id=uid2) THEN
+        RAISE EXCEPTION 'feedback check-in deletion failed';
+    END IF;
+    DELETE FROM companion_goals WHERE id=gid2;
+    IF EXISTS(SELECT 1 FROM companion_coaching_feedback) THEN RAISE EXCEPTION 'feedback goal deletion failed'; END IF;
     INSERT INTO course_media(id,course,title,mime,size,digest,content) VALUES('fixture','fixture','Fixture','application/pdf',3,'fixture',decode('010203','hex'));
     IF NOT EXISTS(SELECT 1 FROM course_media WHERE id='fixture' AND octet_length(content)=3 AND created>0) THEN RAISE EXCEPTION 'bytea/epoch failure'; END IF;
 END;

@@ -301,6 +301,13 @@ def main():
             invoice_before=control.execute('SELECT * FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchone()
             assert membership_before['revoked']==0 and membership_before['period_end']>paid_now
             assert invoice_before['valid']==1
+            # Seed attributed feedback on the actual approved synthetic goal.
+            feedback_goal=control.execute('SELECT id FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['id']
+            feedback_day='2030-01-03'
+            control.execute("INSERT INTO companion_checkins(user_id,day,available,worked,status,blocker) VALUES(%s,%s,15,0,'planned','time')",(client['id'],feedback_day))
+            control.execute("INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token,tactic) VALUES(%s,%s,%s,'time','helpful','synthetic','primary_v1')",(client['id'],feedback_day,feedback_goal))
+            feedback_before=control.execute('SELECT * FROM companion_coaching_feedback WHERE user_id=%s',(client['id'],)).fetchone()
+            assert feedback_before['tactic']=='primary_v1'
             # Revocation and a verified intake payment must share the writer lock.
             privacy_client=control.execute("INSERT INTO users(email,name,password,role) VALUES('privacy@example.test','Fixture','not-a-login','client') RETURNING id,role").fetchone()
             privacy_start=start+timedelta(days=60)
@@ -316,6 +323,7 @@ def main():
                 except RuntimeError as exc:
                     if str(exc)!='privacy rollback':raise
                 assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==1
+                assert control.execute('SELECT * FROM companion_coaching_feedback WHERE user_id=%s',(client['id'],)).fetchone()==feedback_before
                 assert control.execute('SELECT * FROM stripe_membership_orders WHERE id=%s',(mid,)).fetchone()==membership_before
                 assert control.execute('SELECT * FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchone()==invoice_before
                 with postgres_transaction(c) as store:
@@ -353,6 +361,7 @@ def main():
                 withdrawn,reconciled=list(pool.map(membership_privacy_race,('withdraw','paid')))
             assert withdrawn=='withdrawn' and reconciled in ('active','superseded')
             assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==0
+            assert not control.execute('SELECT 1 FROM companion_coaching_feedback WHERE user_id=%s',(client['id'],)).fetchone()
             assert not control.execute('SELECT 1 FROM companion_consents WHERE user_id=%s',(client['id'],)).fetchone()
             assert not control.execute('SELECT 1 FROM companion_intakes WHERE user_id=%s',(client['id'],)).fetchone()
             def assert_revoked(store):
