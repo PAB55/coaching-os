@@ -121,6 +121,8 @@ CREATE TABLE companion_bookmarks(
         focus TEXT NOT NULL CHECK(focus IN ('next','breakdown','options','progress','week','stuck')),
         updated BIGINT NOT NULL, PRIMARY KEY(user_id,goal_id));
 
+CREATE TABLE companion_coaching_feedback(user_id BIGINT NOT NULL,day TEXT NOT NULL,goal_id BIGINT NOT NULL REFERENCES companion_goals(id) ON DELETE CASCADE,blocker TEXT NOT NULL CHECK(blocker IN ('time','clarity','resources','schedule','none')),rating TEXT NOT NULL CHECK(rating IN ('not_tried','helpful','not_helpful')),token TEXT NOT NULL,PRIMARY KEY(user_id,day),FOREIGN KEY(user_id,day) REFERENCES companion_checkins(user_id,day) ON DELETE CASCADE);
+
 CREATE TABLE companion_course_progress(user_id BIGINT NOT NULL,course TEXT NOT NULL,lesson BIGINT NOT NULL,PRIMARY KEY(user_id,course,lesson),FOREIGN KEY(user_id,course) REFERENCES companion_enrollments(user_id,course) ON DELETE CASCADE);
 
 CREATE TABLE companion_goal_reviews(
