@@ -24,6 +24,12 @@ def select_goal(rows, goal_id=None):
     return rows if goal_id is None else [row for row in rows if row['id']==goal_id]
 
 
+def alternative_offered(blocker, feedback=None):
+    ratings = (feedback or {}).get(blocker, {})
+    negative = ratings.get('not_helpful', 0)
+    return blocker in ALTERNATIVES and negative >= 2 and negative > ratings.get('helpful', 0)
+
+
 def recommend(rows, checkin, history, prefs=None, feedback=None):
     """Return a bounded suggestion, never a changed goal or inferred personality."""
     prefs = prefs or {}
@@ -57,7 +63,7 @@ def recommend(rows, checkin, history, prefs=None, feedback=None):
     ratings = (feedback or {}).get(blocker, {})
     negative = ratings.get('not_helpful', 0)
     positive = ratings.get('helpful', 0)
-    if blocker in ALTERNATIVES and negative >= 2 and negative > positive:
+    if alternative_offered(blocker, feedback):
         result += (f' On earlier days for this goal and obstacle, you rated {negative} suggestions not helpful and {positive} helpful.'
                    ' You can choose a different approach; these ratings do not establish which tactic works.')
         action += ' Or: ' + ALTERNATIVES[blocker] + ' Choose only one approach within the same block.'
