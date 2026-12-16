@@ -8,6 +8,7 @@ from booking_store import postgres_transaction, book_demo_intake, complete_intak
 import demo_membership as demo
 from goal_progress import set_completion
 import engagement_store as engagement
+import memory_store as memory
 import onboarding as ob
 import companion as cp
 
@@ -86,6 +87,23 @@ def rehearse_demo_membership(control, connect, schema, owner, begins, values, pr
     assert control.execute("SELECT status FROM outbox WHERE event_key='demo-rehearsal-reminder'").fetchone()['status']=='suppressed'
     checkin=control.execute('SELECT available,worked FROM companion_checkins WHERE user_id=%s',(uid,)).fetchall()
     assert len(checkin)==1 and (checkin[0]['available'],checkin[0]['worked'])==(30,15)
+    # Structured conversation state and usage limits share the same writer lock.
+    quota_day = end.date().isoformat()
+    with postgres_transaction(control) as store:
+        memory.set_memory(store,uid,True)
+        assert memory.remember(store,uid,gid,'next',now)
+        memory.save_preferences(store,uid,('warm','brief','example','gentle'))
+        memory.save_bookmark(store,uid,gid,'week',now)
+        initial = store.one('memory_read',uid)['nonce']
+    tickets = race(lambda store,_:memory.reserve(store,uid,quota_day,1,1))
+    assert sum(ticket is not None for ticket in tickets)==1
+    with postgres_transaction(control) as store:
+        assert store.one('memory_global_usage',quota_day)['n']==1
+        current = store.one('memory_read',uid)
+        assert current['nonce']!=initial and current['goal_id']==gid and current['enabled']==1
+        assert memory.reserve(store,uid,quota_day,1,1) is None
+        memory.clear_preferences(store,uid)
+        assert store.one('memory_read',uid)['nonce']!=current['nonce']
     due = now+demo.PERIOD
     try:
         with postgres_transaction(control) as store:
@@ -131,6 +149,7 @@ def rehearse_demo_membership(control, connect, schema, owner, begins, values, pr
     assert not control.execute('SELECT 1 FROM companion_consents WHERE user_id=%s',(uid,)).fetchone()
     assert control.execute('SELECT count(*) AS n FROM companion_charges WHERE user_id=%s',(uid,)).fetchone()['n']==row['cycle']
     assert not control.execute('SELECT 1 FROM companion_step_events WHERE user_id=%s',(uid,)).fetchone()
-    for table in ('companion_checkins','companion_reminder_prefs','companion_course_progress','companion_enrollments'):
+    assert control.execute('SELECT count FROM companion_provider_usage WHERE user_id=%s AND day=%s',(uid,quota_day)).fetchone()['count']==1
+    for table in ('companion_checkins','companion_reminder_prefs','companion_course_progress','companion_enrollments','companion_memory','companion_bookmarks','companion_preferences'):
         assert not control.execute(f'SELECT 1 FROM {table} WHERE user_id=%s',(uid,)).fetchone()
     print('PostgreSQL simulator, progress, development replay, reminder rollback, cancellation and withdrawal rehearsal passed.')

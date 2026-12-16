@@ -4,6 +4,8 @@ Layered checks are not an independent safety evaluation or production authorizat
 import json, os, re, secrets, time
 import httpx
 from planning_budget import request_budget
+from booking_store import BookingStore
+import memory_store
 
 MODES={'next','week','progress','stuck','breakdown','options'}
 DAILY_GLOBAL=60
@@ -14,19 +16,17 @@ def enabled():
     return os.getenv('COMPANION_PROVIDER_ENABLED')=='synthetic-only' and os.getenv('COMPANION_GENERATION_ENABLED')=='synthetic-only' and bool(os.getenv('COMPANION_OPENAI_API_KEY')) and bool(os.getenv('COMPANION_OPENAI_MODEL'))
 
 def state(c,uid):
-    return c.execute('SELECT * FROM companion_memory WHERE user_id=?',(uid,)).fetchone()
+    return BookingStore(c,'sqlite').one('memory_read',uid)
 
 def set_memory(c,uid,enabled):
-    c.execute('INSERT INTO companion_memory(user_id,enabled,nonce) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,nonce=excluded.nonce,goal_id=NULL,intent=NULL,updated=NULL',(uid,int(enabled),secrets.token_hex(16)))
+    memory_store.set_memory(BookingStore(c,'sqlite'),uid,enabled)
 
 def forget(c,uid):
-    import continuity
-    continuity.delete(c,uid)
-    c.execute('DELETE FROM companion_memory WHERE user_id=?',(uid,))
+    memory_store.forget(BookingStore(c,'sqlite'),uid)
 
 def remember(c,uid,goal,intent,now):
     if goal and intent in MODES:
-        c.execute('UPDATE companion_memory SET goal_id=?,intent=?,updated=? WHERE user_id=? AND enabled=1',(goal['id'],intent,now,uid))
+        memory_store.remember(BookingStore(c,'sqlite'),uid,goal['id'],intent,now)
 
 def recall(c,uid,now):
     s=state(c,uid)
@@ -36,16 +36,10 @@ def recall(c,uid,now):
 def prune(c,now):
     import continuity
     continuity.prune(c,now)
-    c.execute('UPDATE companion_memory SET goal_id=NULL,intent=NULL,updated=NULL WHERE updated<?',(now-TTL,))
+    BookingStore(c,'sqlite').execute('memory_prune',now-TTL)
 
 def reserve(c,uid,day):
-    count=c.execute('SELECT COALESCE(SUM(count),0) FROM companion_provider_usage WHERE day=?',(day,)).fetchone()[0]
-    row=c.execute('SELECT count FROM companion_provider_usage WHERE day=? AND user_id=?',(day,uid)).fetchone()
-    if count>=DAILY_GLOBAL or (row and row[0]>=DAILY_USER):return None
-    c.execute('INSERT INTO companion_provider_usage VALUES(?,?,1) ON CONFLICT(user_id,day) DO UPDATE SET count=count+1',(uid,day))
-    nonce=secrets.token_hex(16)
-    c.execute('INSERT INTO companion_memory(user_id,enabled,nonce) VALUES(?,0,?) ON CONFLICT(user_id) DO UPDATE SET nonce=excluded.nonce',(uid,nonce))
-    return nonce
+    return memory_store.reserve(BookingStore(c,'sqlite'),uid,day,DAILY_GLOBAL,DAILY_USER)
 
 def context(goal,intake,checkin,today,previous=None,request_minutes=None):
     # No names, IDs, appointment metadata, emails, raw notes or historical prompts.

@@ -19,6 +19,7 @@ import continuity
 import stripe_membership
 import demo_membership
 import goal_progress
+import memory_store
 from booking_store import BookingStore
 
 VERSION='companion-demo-v1'
@@ -344,7 +345,7 @@ def register(a):
             elif action=='preferences_clear':
                 personalization.clear(c,uid)
             elif action=='thread_reset':
-                c.execute('UPDATE companion_memory SET nonce=? WHERE user_id=?',(secrets.token_hex(16),uid))
+                memory_store.rotate(BookingStore(c,'sqlite'),uid)
             elif action=='clear':
                 intelligence.forget(c,uid)
                 c.execute('DELETE FROM companion_turns WHERE user_id=?',(uid,))
