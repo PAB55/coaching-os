@@ -6,7 +6,8 @@ from urllib.parse import parse_qs
 from fastapi import Request
 import companion as cp
 import onboarding,planner,courses as course_builder
-import guidance, roadmap, progress_insights
+import guidance, roadmap, progress_insights, adaptive_coaching
+import personalization
 import engagement_store as mutations
 from booking_store import BookingStore
 
@@ -91,11 +92,13 @@ def register(a):
             if not allowed:return a.page(req,c,'development.html',allowed=False)
             pref=a.one(c,'SELECT * FROM companion_reminder_prefs WHERE user_id=?',uid)
             if strategy not in guidance.STRATEGIES:a.fail(400,'Unknown comparison strategy.')
-            day=today(a);checkin=a.one(c,'SELECT available FROM companion_checkins WHERE user_id=? AND day=?',uid,day.isoformat())
+            day=today(a);checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,day.isoformat())
             available=checkin['available'] if checkin else None
             comparison=guidance.choices(c,uid,day,available,strategy)
             allocation=guidance.daily_plan(comparison,available)
-            return a.page(req,c,'development.html',allowed=True,report=report(c,uid,day),monthly=report(c,uid,day,30),roadmaps=roadmap.overview(c,uid,day),windows=planner.WINDOWS,budgets=planner.BUDGETS,comparison=comparison,allocation=allocation,progress_review=progress_insights.reply(progress_insights.review(c,uid,day)),strategy=strategy,strategies=guidance.STRATEGIES,available=available,recommendations=guidance.learning(c,uid),status=STATUS,blockers=planner.BLOCKERS,pref=pref['cadence'] if pref else 'off',reminder_hour=pref['hour'] if pref else 9,reminder_weekday=pref['weekday'] if pref else 0,courses=[(k,v, bool(a.one(c,'SELECT 1 FROM companion_enrollments WHERE user_id=? AND course=?',uid,k)),{r[0] for r in a.allrows(c,'SELECT lesson FROM companion_course_progress WHERE user_id=? AND course=?',uid,k)}) for k,v in course_builder.catalog(c).items() if a.one(c,'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',k)])
+            history=progress_insights.review(c,uid,day)
+            adjustment=adaptive_coaching.recommend(comparison,checkin,history,personalization.effective(c,uid,onboarding.context(c,uid)))
+            return a.page(req,c,'development.html',allowed=True,report=report(c,uid,day),monthly=report(c,uid,day,30),roadmaps=roadmap.overview(c,uid,day),windows=planner.WINDOWS,budgets=planner.BUDGETS,comparison=comparison,allocation=allocation,progress_review=progress_insights.reply(history),adaptive_adjustment=adjustment,strategy=strategy,strategies=guidance.STRATEGIES,available=available,recommendations=guidance.learning(c,uid),status=STATUS,blockers=planner.BLOCKERS,pref=pref['cadence'] if pref else 'off',reminder_hour=pref['hour'] if pref else 9,reminder_weekday=pref['weekday'] if pref else 0,courses=[(k,v, bool(a.one(c,'SELECT 1 FROM companion_enrollments WHERE user_id=? AND course=?',uid,k)),{r[0] for r in a.allrows(c,'SELECT lesson FROM companion_course_progress WHERE user_id=? AND course=?',uid,k)}) for k,v in course_builder.catalog(c).items() if a.one(c,'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',k)])
     @a.app.get('/development/admin')
     def admin(req:Request):
         with a.db() as c:
