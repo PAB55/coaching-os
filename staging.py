@@ -10,10 +10,12 @@ import stat
 import sys
 import threading
 import time
+import ssl
+from http.client import HTTPException as HTTPClientError
+from pilot_tls import tls_files, pilot_health
+from pilot_transport import PilotPolicy, providers_configured
 from urllib.request import build_opener, ProxyHandler
 
-PROVIDER_PREFIXES = ('STRIPE_', 'COMPANION_', 'EMAIL_', 'RESEND_', 'ONBOARDING_')
-PROVIDER_KEYS = {'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'}
 DB_NAME = 'staging.sqlite3'
 CREDENTIALS = 'demo-credentials.json'
 
@@ -21,7 +23,7 @@ CREDENTIALS = 'demo-credentials.json'
 def configure(directory):
     if os.getenv('APP_ENV', 'sandbox') != 'sandbox':
         raise ValueError('Public production is not supported.')
-    if any(v and (k.startswith(PROVIDER_PREFIXES) or k in PROVIDER_KEYS) for k, v in os.environ.items()):
+    if providers_configured():
         raise ValueError('Remove inherited provider configuration before running private staging.')
     directory = Path(directory).absolute()
     if directory.is_symlink() or not directory.is_dir():
@@ -89,15 +91,19 @@ def tick(a):
         return business.process(a,c)
 
 
-def serve(directory, port, interval):
+def serve(directory, port, interval, pilot=None):
     import app as a
     import uvicorn
     with lock(directory):
         validate(directory)
         a.init(seed=False)
         tick(a)
-        config = uvicorn.Config(a.app, host='127.0.0.1', port=port, access_log=False,
-                                proxy_headers=False, limit_concurrency=32, timeout_keep_alive=5)
+        tls = {}
+        if pilot is not None:
+            cert, key = tls_files(directory)
+            tls = {'ssl_certfile':cert, 'ssl_keyfile':key, 'ssl_version':ssl.PROTOCOL_TLS_SERVER}
+        config = uvicorn.Config(a.app, host=pilot.bind if pilot else '127.0.0.1', port=port, access_log=False,
+                                proxy_headers=False, limit_concurrency=32, timeout_keep_alive=5, **tls)
         server = uvicorn.Server(config)
         stop = threading.Event()
         failed = threading.Event()
@@ -112,19 +118,24 @@ def serve(directory, port, interval):
                     return
         thread = threading.Thread(target=worker, name='staging-worker', daemon=True)
         thread.start()
+        a.PILOT_POLICY = pilot
         try:
             server.run()
         finally:
+            a.PILOT_POLICY = None
             stop.set(); thread.join(timeout=15)
         if failed.is_set() or thread.is_alive() or not server.started:
             raise ValueError('Staging service did not finish cleanly.')
 
 
-def check(directory, port, interval):
+def check(directory, port, interval, pilot=None):
     # Check current runtime, not just configuration. Never use environment HTTP proxies.
     heartbeat = validate(directory, full=False)
-    with build_opener(ProxyHandler({})).open(f'http://127.0.0.1:{port}/health', timeout=3) as response:
-        health = json.loads(response.read(1024))
+    if pilot is not None:
+        health = pilot_health(directory,pilot)
+    else:
+        with build_opener(ProxyHandler({})).open(f'http://127.0.0.1:{port}/health', timeout=3) as response:
+            health = json.loads(response.read(1024))
     if health != {'status':'ok','mode':'sandbox','live':False}:
         raise ValueError('Unexpected web health response.')
     if heartbeat is None or not -5 <= time.time()-heartbeat <= max(30, interval*3):
@@ -134,24 +145,35 @@ def check(directory, port, interval):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('command', choices=['init','serve','check'])
+    p.add_argument('command', choices=['init','serve','check','pilot-serve','pilot-check'])
     p.add_argument('--directory', type=Path, required=True)
     p.add_argument('--port', type=int, default=8000)
     p.add_argument('--interval', type=int, default=60)
+    p.add_argument('--pilot-bind')
+    p.add_argument('--pilot-host')
+    p.add_argument('--pilot-peer',action='append',default=[])
     args = p.parse_args()
     if not 1024 <= args.port <= 65535 or not 5 <= args.interval <= 3600:
         p.error('Port 1024–65535, worker interval 5–3600 seconds.')
     os.umask(0o077)
     try:
         directory = configure(args.directory)
+        pilot = None
+        if args.command.startswith('pilot-'):
+            if not args.pilot_bind or not args.pilot_host or not args.pilot_peer:
+                raise ValueError('Explicit private bind, hostname and peer addresses required.')
+            pilot = PilotPolicy(args.pilot_bind,args.pilot_host,args.port,tuple(args.pilot_peer))
+            tls_files(directory)
+        elif args.pilot_bind or args.pilot_host or args.pilot_peer:
+            raise ValueError('Pilot options require a pilot command.')
         if args.command == 'init':
             initialize(directory)
             print('Private staging initialized. Read the synthetic credentials file locally; never commit it.')
-        elif args.command == 'serve':
-            serve(directory,args.port,args.interval)
+        elif args.command in ('serve','pilot-serve'):
+            serve(directory,args.port,args.interval,pilot)
         else:
-            print(json.dumps(check(directory,args.port,args.interval)))
-    except (ValueError, OSError, sqlite3.Error, RuntimeError):
+            print(json.dumps(check(directory,args.port,args.interval,pilot)))
+    except (ValueError, OSError, sqlite3.Error, RuntimeError, HTTPClientError):
         print('Private staging operation failed. Check directory permissions, provider environment, database and service status; no production access enabled.',file=sys.stderr)
         return 1
     return 0

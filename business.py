@@ -2,6 +2,8 @@
 from request_security import bounded_body, token_equal
 import hashlib, hmac, json, secrets, time
 import growth_queue, pipeline
+from booking_store import BookingStore
+import access_recovery
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs
 from fastapi import Request
@@ -42,8 +44,7 @@ def funnel(a,c):
     return a.allrows(c,"SELECT l.source,COUNT(*) leads,SUM(CASE WHEN EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.stage='discovery_booked') THEN 1 ELSE 0 END) discoveries,SUM(CASE WHEN EXISTS(SELECT 1 FROM lead_events e WHERE e.lead_id=l.id AND e.stage='converted') THEN 1 ELSE 0 END) converted,COALESCE(SUM((SELECT COALESCE(SUM(p.amount),0) FROM purchases p JOIN users u ON p.user_id=u.id WHERE u.email=l.email AND p.status='paid')),0) revenue FROM leads l GROUP BY l.source ORDER BY leads DESC")
 
 def issue(a,c,user_id):
-    c.execute('UPDATE access_tokens SET used=1 WHERE user_id=?',(user_id,))
-    token=secrets.token_urlsafe(32);c.execute('INSERT INTO access_tokens(digest,user_id,expires) VALUES(?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),user_id,int(time.time())+1800));return token
+    return access_recovery.issue(BookingStore(c,'sqlite'),user_id,int(time.time()))
 
 def personal_export(a,c,uid):
     # Explicit allowlist: no credentials, session tokens, other clients or internal audit.
@@ -115,9 +116,12 @@ def register(a):
             if not csrf or not token_equal(csrf,g('csrf')):a.fail(403,'Invalid CSRF token.')
             if action=='redeem':
                 if u:a.fail(409,'Sign out before redeeming an access code.')
-                digest=hashlib.sha256(g('code').strip().encode()).hexdigest();r=a.one(c,'SELECT * FROM access_tokens WHERE digest=? AND used=0 AND expires>?',digest,int(time.time()))
-                if not r or not 12<=len(g('password'))<=128:a.fail(400,'Invalid or expired code, or password length.')
-                c.execute('UPDATE access_tokens SET used=1 WHERE digest=?',(digest,));c.execute('UPDATE users SET password=? WHERE id=?',(a.password(g('password')),r['user_id']));c.execute('DELETE FROM sessions WHERE user_id=?',(r['user_id'],));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(r['user_id'],));a.audit(c,None,'access_code_redeemed',r['user_id']);return a.redirect('/login','Password set. Sign in.')
+                store=BookingStore(c,'sqlite');now=int(time.time())
+                if not access_recovery.allow_attempt(store,now):return PlainTextResponse('Too many attempts.',429)
+                if not access_recovery.redeem(store,g('code'),g('password'),a.password,now):
+                    # Return, rather than raise, so failed attempt accounting commits.
+                    return PlainTextResponse('Invalid or expired code, or password length.',400)
+                return a.redirect('/login','Password set. Sign in.')
             u=a.auth(c,req,'owner');target='/growth';id_=lambda:a.integer(g('id'))
             if action=='review_queue':
                 if g('confirm')!='yes':a.fail(400,'Confirm the internal task selection.')
