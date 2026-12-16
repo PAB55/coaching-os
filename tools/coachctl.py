@@ -2,7 +2,7 @@
 import argparse, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-COMPONENTS=('test_release_version.py','test_release_planning_budget.py','test_release_owner_priorities.py','test_release_connector_protocol.py','test_release_demo_membership_contract.py','test_release_goal_progress_contract.py','test_release_engagement_store.py','test_release_memory_store.py','test_release_quota_concurrency.py','test_release_privacy_scope.py','test_release_booked_privacy.py','test_release_database_runtime.py','test_release_verification_plan.py','test_release_planning_context.py','test_release_resume_budget.py','test_release_direct_checkin.py','test_v46_planning_response.py')
+COMPONENTS=('test_release_version.py','test_release_planning_budget.py','test_release_owner_priorities.py','test_release_connector_protocol.py','test_release_demo_membership_contract.py','test_release_goal_progress_contract.py','test_release_engagement_store.py','test_release_memory_store.py','test_release_quota_concurrency.py','test_release_privacy_scope.py','test_release_booked_privacy.py','test_release_database_runtime.py','test_release_verification_plan.py','test_release_planning_context.py','test_release_resume_budget.py','test_release_direct_checkin.py','test_release_shared_personalization.py','test_v46_planning_response.py')
 
 
 def quick_tests(root=ROOT):
