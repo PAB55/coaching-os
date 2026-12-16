@@ -11,8 +11,8 @@ import sys
 import threading
 import time
 import ssl
-import socket
-from http.client import HTTPSConnection, HTTPException as HTTPClientError
+from http.client import HTTPException as HTTPClientError
+from pilot_tls import tls_files, pilot_health
 from pilot_transport import PilotPolicy, providers_configured
 from urllib.request import build_opener, ProxyHandler
 
@@ -91,16 +91,6 @@ def tick(a):
         return business.process(a,c)
 
 
-def tls_files(directory):
-    paths = [directory/'pilot-cert.pem', directory/'pilot-key.pem']
-    for p in paths:
-        if p.is_symlink() or not p.is_file() or p.stat().st_uid != os.getuid() or p.stat().st_nlink != 1 or stat.S_IMODE(p.stat().st_mode) & 0o077:
-            raise ValueError('Pilot certificate and key must be private regular files owned by this account.')
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(*map(str, paths))
-    return tuple(map(str, paths))
-
-
 def serve(directory, port, interval, pilot=None):
     import app as a
     import uvicorn
@@ -136,25 +126,6 @@ def serve(directory, port, interval, pilot=None):
             stop.set(); thread.join(timeout=15)
         if failed.is_set() or thread.is_alive() or not server.started:
             raise ValueError('Staging service did not finish cleanly.')
-
-
-def pilot_health(directory, pilot):
-    # Connect to the exact configured private interface; verify hostname and CA.
-    ca = directory/'pilot-ca.pem'
-    if ca.is_symlink() or (ca.exists() and (not ca.is_file() or ca.stat().st_uid != os.getuid() or ca.stat().st_nlink != 1 or stat.S_IMODE(ca.stat().st_mode) & 0o077)):
-        raise ValueError('Unsafe pilot CA file.')
-    context = ssl.create_default_context(cafile=str(ca) if ca.exists() else None)
-    conn = HTTPSConnection(pilot.hostname, pilot.port, timeout=3, context=context)
-    try:
-        with socket.create_connection((pilot.bind,pilot.port),timeout=3,source_address=(pilot.bind,0)) as raw:
-            with context.wrap_socket(raw,server_hostname=pilot.hostname) as tls:
-                conn.sock=tls
-                conn.request('GET','/health',headers={'Host':pilot.authority})
-                response=conn.getresponse()
-                if response.status != 200:raise ValueError('Pilot health refused.')
-                return json.loads(response.read(1024))
-    finally:
-        conn.close()
 
 
 def check(directory, port, interval, pilot=None):

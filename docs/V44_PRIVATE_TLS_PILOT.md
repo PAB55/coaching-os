@@ -26,3 +26,9 @@ Before accepting a pilot, execute full repository and PostgreSQL checks, verify 
 ## Verification receipt
 
 12 isolated policy tests passed locally using the exact committed policy module and test file (both Git SHA-256 blob IDs matched). Two additional full-application ASGI tests cover login, logout, cookie headers, untrusted requests, provider refusal and production lock; they are not yet executed. No actual VPN, certificate, TLS listener or phone connection was tested.
+
+## V45 verified TLS health probe
+
+The staging launcher delegates certificate-file validation and the direct HTTPS health probe to pilot_tls.py. The probe uses the exact configured address, hostname/CA verification, TLS 1.2 or newer, a fixed request, no redirect or DNS fallback, and a 1024-byte response limit. Private certificate/key/CA paths reject symlinks, hard links and unsafe permissions. Encrypted keys requiring interactive input are not supported by this unattended launcher.
+
+Nine real TLS socket tests passed locally (Python 3.13.5, pytest; disposable loopback HTTPServer with ephemeral test certificates). This verifies the transport helper, not the actual Uvicorn application, phone, VPN or deployment. Full application ASGI tests, full regression, PostgreSQL, and actual device acceptance remain required. Reproduce with python -m pytest -q tests/test_v45_pilot_tls.py.
