@@ -231,9 +231,13 @@ def register(a):
                     latest=continuity.find(c,uid,int(time.time()),gid)
                     if not latest or dict(latest)!=dict(saved):a.fail(409,'Saved conversation focus changed; please retry.')
                     focus=latest['focus']
-                    checkin=a.one(c,'SELECT available FROM companion_checkins WHERE user_id=? AND day=?',uid,datetime.datetime.now(a.TZ).date().isoformat())
+                    local_day=datetime.datetime.now(a.TZ).date()
+                    checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,local_day.isoformat())
                     available=checkin['available'] if checkin else None
-                    answer=intelligence.local_detail(goal,focus,available) if focus in ('breakdown','options') else planner.contextual_reply(goal,focus,datetime.datetime.now(a.TZ).date(),available=available)
+                    if focus in ('breakdown','options'):
+                        answer=intelligence.local_detail(goal,focus,available)
+                    else:
+                        answer=planning_response.contextual_answer(goal,focus,local_day,checkin,personalization.effective(c,uid,intake),personalization.local_answer)
                     return render(req,c,u,'You saved this focus: '+continuity.FOCUSES[focus]+'. '+answer,selected=goal['id'])
                 if conversational in ('example','compare','first_action') and g('synthetic_provider')!='yes':
                     if not goal and intake and intake['goal_id']:goal=planner.lookup(c,uid,intake['goal_id'])
@@ -257,23 +261,10 @@ def register(a):
                 # Only allow reviewed local intents; optional provider failures must fail closed.
                 contextual=bool(goal and requested and (g('synthetic_provider')!='yes' or (topic in ('goal','career','plan','accountability','followup') or topic in CONTEXT_ROUTES)))
                 if contextual and not (g('synthetic_provider')!='yes' and re.search(r'\b(all (my )?goals|across (my )?goals|overall priorities)\b',msg,re.I)):
-                    answer=planner.contextual_reply(goal,requested,datetime.datetime.now(a.TZ).date())
-                    checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,datetime.datetime.now(a.TZ).date().isoformat())
-                    if checkin and requested in ('next','stuck'):
-                        available=min(checkin['available'],goal['minutes'])
-                        if available==0:answer=f"{goal['title']}: {goal['completed']} of {goal['total']} milestones complete. You reported no available time today. Choose your next available work block."
-                        elif goal['completed']<goal['total']:
-                            step=next(x for x in goal['steps'] if not x['done'])
-                            answer=f"{goal['title']}: {goal['completed']} of {goal['total']} milestones complete. Next: {step['title']}. Reserve {min(available,step['minutes'])} minutes today, based on your check-in. "+planner.BLOCKERS[checkin['blocker']]
-                    if g('synthetic_provider')!='yes' and requested in ('next','stuck'):
-                        prefs=personalization.effective(c,uid,intake)
-                        available=checkin['available'] if checkin else None
-                        blocker=planner.BLOCKERS[checkin['blocker'] if checkin else goal['blocker']]
-                        example=None
-                        if prefs['format'] in ('example','checklist','discussion'):
-                            example=personalization.local_answer(goal,'first_action',available,dict(prefs,tone='default',detail='default',accountability='default'))
-                        personalized=planning_response.next_reply(goal,requested,available,blocker,prefs,example,today=datetime.datetime.now(a.TZ).date().isoformat())
-                        if personalized is not None:answer=personalized
+                    local_day=datetime.datetime.now(a.TZ).date()
+                    checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,local_day.isoformat())
+                    prefs=personalization.effective(c,uid,intake) if g('synthetic_provider')!='yes' and requested in ('next','stuck') else None
+                    answer=planning_response.contextual_answer(goal,requested,local_day,checkin,prefs,personalization.local_answer)
                     if intake and intake['style']=='structured':answer='Step by step: '+answer
                     elif intake and intake['style']=='reflective':answer+=' Review whether this fits your available time.'
                     intelligence.remember(c,uid,goal,requested,now)

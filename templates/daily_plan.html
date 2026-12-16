@@ -1,0 +1,11 @@
+{% if available is not none %}<p>Today's available time: {{available}} minutes.</p>{% else %}<p>No check-in today; individual work blocks are alternatives, not a combined schedule.</p>{% endif %}
+{% if allocation is not none %}
+<section aria-labelledby="daily-plan-heading"><h3 id="daily-plan-heading">Shared daily plan</h3>
+<p>{{allocation.available - allocation.unused}} of {{allocation.available}} minutes allocated · {{allocation.unused}} minutes unallocated.</p>
+{% if allocation.available > 0 %}<progress aria-label="Allocated daily work minutes" value="{{allocation.available - allocation.unused}}" max="{{allocation.available}}"></progress>{% endif %}
+{% if allocation.blocks %}<ol>{% for b in allocation.blocks %}<li><strong>{{b.title}} — {{b.allocated}} minutes</strong><p>{{b.task}} · Due {{b.due}}{% if b.overdue %} · Overdue{% endif %} · {{'Estimate fits this block' if b.estimate_fits else 'Partial start; finish in another block'}}</p></li>{% endfor %}</ol>
+{% elif allocation.available == 0 %}<p>No time available. Review deadlines and choose a later work block; nothing is assigned today.</p>
+{% else %}<p>No unfinished milestones to allocate.</p>{% endif %}
+{% if comparison and comparison[0].overdue == false and comparison|selectattr('overdue')|list %}<p>This comparison rule places another goal ahead of overdue work. Review that trade-off before choosing.</p>{% endif %}
+<p>Suggested blocks only. No goal, deadline or completion status changes automatically.</p></section>{% endif %}
+<h3>Individual goal alternatives</h3><p>Each block below is an alternative considered on its own, not extra time to add to the shared daily plan.</p>
