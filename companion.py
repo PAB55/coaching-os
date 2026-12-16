@@ -232,9 +232,8 @@ def register(a):
                     if not latest or dict(latest)!=dict(saved):a.fail(409,'Saved conversation focus changed; please retry.')
                     focus=latest['focus']
                     checkin=a.one(c,'SELECT available FROM companion_checkins WHERE user_id=? AND day=?',uid,datetime.datetime.now(a.TZ).date().isoformat())
-                    answer=intelligence.local_detail(goal,focus,checkin['available'] if checkin else None) if focus in ('breakdown','options') else planner.contextual_reply(goal,focus,datetime.datetime.now(a.TZ).date())
-                    if checkin and focus not in ('breakdown','options') and goal['completed']<goal['total']:
-                        answer+=' Today you have '+str(checkin['available'])+' minutes available; adjust the suggested work block to that limit.' if checkin['available'] else ' Your check-in shows no available time today; defer the work block.'
+                    available=checkin['available'] if checkin else None
+                    answer=intelligence.local_detail(goal,focus,available) if focus in ('breakdown','options') else planner.contextual_reply(goal,focus,datetime.datetime.now(a.TZ).date(),available=available)
                     return render(req,c,u,'You saved this focus: '+continuity.FOCUSES[focus]+'. '+answer,selected=goal['id'])
                 if conversational in ('example','compare','first_action') and g('synthetic_provider')!='yes':
                     if not goal and intake and intake['goal_id']:goal=planner.lookup(c,uid,intake['goal_id'])
