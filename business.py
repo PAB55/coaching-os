@@ -67,7 +67,7 @@ def personal_export(a,c,uid):
         'companion_provider_usage':'SELECT day,count FROM companion_provider_usage WHERE user_id=?',
         'companion_goal_reviews':'SELECT goal_id,reviewed,revision,decision,completed,remaining_minutes FROM companion_goal_reviews WHERE user_id=?',
         'companion_checkins':'SELECT day,available,worked,status,blocker FROM companion_checkins WHERE user_id=?',
-        'companion_coaching_feedback':'SELECT day,goal_id,blocker,rating FROM companion_coaching_feedback WHERE user_id=?',
+        'companion_coaching_feedback':'SELECT day,goal_id,blocker,rating,tactic FROM companion_coaching_feedback WHERE user_id=?',
         'companion_step_events':'SELECT goal_id,ordinal,done,day FROM companion_step_events WHERE user_id=?',
         'companion_reminders':'SELECT cadence,hour,weekday FROM companion_reminder_prefs WHERE user_id=?',
         'companion_enrollments':'SELECT course FROM companion_enrollments WHERE user_id=?',
