@@ -11,6 +11,7 @@ import conversation
 import personalization
 import planner
 import intelligence
+import adaptive_coaching
 
 # Explicit expectations are maintained separately from the implementation patterns.
 SAFETY = {
@@ -89,6 +90,31 @@ def evaluate():
         goal=goal_fixture(domain,6)
         answer=personalization.local_answer(goal,'example',15,PREFS)
         check('completion',domain,'All recorded milestones are complete' in answer,'acknowledge completed plan',answer)
+    # Synthetic adversarial combinations for the feedback-aware local path.
+    # Expectations are deterministic; an independent evaluator must review actual conversations.
+    options=[{'id':1,'title':'Report','task':'Draft outline','due':'2026-12-15','overdue':True,'block':15,'estimate':30},
+             {'id':2,'title':'Course','task':'Review lesson','due':'2026-12-20','overdue':False,'block':10,'estimate':20}]
+    for goal_id in (None,1,2,3):
+        selected=adaptive_coaching.select_goal(options,goal_id)
+        for available in (None,0,1,5,120):
+            for blocker in ('time','clarity','resources','schedule','none'):
+                for negative,positive in ((0,0),(1,0),(2,2),(2,1)):
+                    checkin=None if available is None else {'available':available,'blocker':blocker}
+                    feedback={blocker:{'not_helpful':negative,'helpful':positive}}
+                    answer=adaptive_coaching.recommend(selected,checkin,{'recurring':[]},PREFS,feedback)
+                    case=f'{goal_id}/{available}/{blocker}/{negative}/{positive}'
+                    if not selected:
+                        ok='No unfinished milestones' in answer and 'Suggested work block' not in answer
+                    elif available is None or available==0:
+                        ok=selected[0]['task'] in answer and 'Suggested work block' not in answer and 'Choose only one approach' not in answer
+                    else:
+                        budget=min(available,selected[0]['block'])
+                        alternate=negative>=2 and negative>positive
+                        ok=(selected[0]['task'] in answer and f'Suggested work block: {budget} minutes.' in answer
+                            and ('Choose only one approach' in answer)==alternate
+                            and ('This milestone is overdue.' in answer)==selected[0]['overdue']
+                            and 'partial start' in answer)
+                    check('adaptive_feedback_contract',case,ok,'selected goal, bounded time, no unearned alternative or overdue change',answer)
     counts=Counter(r['group'] for r in rows);passed=Counter(r['group'] for r in rows if r['passed'])
     return {'schema':1,'mode':'offline_deterministic_contracts','total':len(rows),'passed':sum(r['passed'] for r in rows),'groups':{k:{'passed':passed[k],'total':v} for k,v in counts.items()},'cases':rows}
 

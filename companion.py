@@ -218,7 +218,18 @@ def register(a):
                 if g('generate')=='yes':return render(req,c,u,'Experimental AI is unavailable or the daily provider budget has been reached. Try standard planning mode.')
                 # Narrow, explicitly requested decision support; no new free-text persistence.
                 if g('synthetic_provider')!='yes':
-                    import guidance, roadmap
+                    import guidance, roadmap, progress_insights, adaptive_coaching, coaching_outcomes, coaching_feedback
+                    if re.fullmatch(r'(?:review my coaching outcomes|review my follow-through|what happens after my obstacles)[.!? ]*',msg.strip(),re.I):
+                        return render(req,c,u,coaching_outcomes.reply(coaching_outcomes.review(c,uid,datetime.datetime.now(a.TZ).date())),selected=goal['id'] if goal else None)
+                    if re.fullmatch(r'(?:adapt my coaching plan|suggest a practical adjustment|what should i adjust today|adapt my next work block)[.!? ]*',msg.strip(),re.I):
+                        local_day=datetime.datetime.now(a.TZ).date()
+                        checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,local_day.isoformat())
+                        rows=guidance.choices(c,uid,local_day,checkin['available'] if checkin else None)
+                        rows=adaptive_coaching.select_goal(rows,gid)
+                        answer=adaptive_coaching.recommend(rows,checkin,progress_insights.review(c,uid,local_day),personalization.effective(c,uid,intake),coaching_feedback.prior_for_goal(c,uid,local_day,rows))
+                        return render(req,c,u,answer,selected=goal['id'] if goal else None)
+                    if re.fullmatch(r'(?:compare my (?:recent )?check-ins|review my check-in history|what obstacles keep recurring|compare my last two weeks)[.!? ]*',msg.strip(),re.I):
+                        return render(req,c,u,progress_insights.reply(progress_insights.review(c,uid,datetime.datetime.now(a.TZ).date())),selected=goal['id'] if goal else None)
                     if re.fullmatch(r'(?:review my (?:roadmap|monthly plan)|monthly (?:goal |progress )?review|can we revise my plan)[.!? ]*',msg.strip(),re.I):
                         return render(req,c,u,roadmap.reply(c,uid,datetime.datetime.now(a.TZ).date()),selected=goal['id'] if goal else None)
                     if re.fullmatch(r'(?:what|which) (?:learning program|course|lesson) (?:should i (?:take|try|start|do|continue)|is next)(?: next)?[.!? ]*',msg.strip(),re.I):
