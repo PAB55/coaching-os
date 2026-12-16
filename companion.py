@@ -257,14 +257,9 @@ def register(a):
                 # Only allow reviewed local intents; optional provider failures must fail closed.
                 contextual=bool(goal and requested and (g('synthetic_provider')!='yes' or (topic in ('goal','career','plan','accountability','followup') or topic in CONTEXT_ROUTES)))
                 if contextual and not (g('synthetic_provider')!='yes' and re.search(r'\b(all (my )?goals|across (my )?goals|overall priorities)\b',msg,re.I)):
-                    answer=planner.contextual_reply(goal,requested,datetime.datetime.now(a.TZ).date())
-                    checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,datetime.datetime.now(a.TZ).date().isoformat())
-                    if checkin and requested in ('next','stuck'):
-                        available=min(checkin['available'],goal['minutes'])
-                        if available==0:answer=f"{goal['title']}: {goal['completed']} of {goal['total']} milestones complete. You reported no available time today. Choose your next available work block."
-                        elif goal['completed']<goal['total']:
-                            step=next(x for x in goal['steps'] if not x['done'])
-                            answer=f"{goal['title']}: {goal['completed']} of {goal['total']} milestones complete. Next: {step['title']}. Reserve {min(available,step['minutes'])} minutes today, based on your check-in. "+planner.BLOCKERS[checkin['blocker']]
+                    local_day=datetime.datetime.now(a.TZ).date()
+                    checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,local_day.isoformat())
+                    answer=planner.checked_reply(goal,requested,local_day,checkin)
                     if g('synthetic_provider')!='yes' and requested in ('next','stuck'):
                         prefs=personalization.effective(c,uid,intake)
                         available=checkin['available'] if checkin else None
@@ -272,7 +267,7 @@ def register(a):
                         example=None
                         if prefs['format'] in ('example','checklist','discussion'):
                             example=personalization.local_answer(goal,'first_action',available,dict(prefs,tone='default',detail='default',accountability='default'))
-                        personalized=planning_response.next_reply(goal,requested,available,blocker,prefs,example,today=datetime.datetime.now(a.TZ).date().isoformat())
+                        personalized=planning_response.next_reply(goal,requested,available,blocker,prefs,example,today=local_day.isoformat())
                         if personalized is not None:answer=personalized
                     if intake and intake['style']=='structured':answer='Step by step: '+answer
                     elif intake and intake['style']=='reflective':answer+=' Review whether this fits your available time.'
