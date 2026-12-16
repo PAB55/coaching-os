@@ -129,7 +129,7 @@ def auth(c,req,role=None):
 
 def page(req,c,template,**ctx):
     u=identity(c,req);csrf=u['csrf'] if u else req.cookies.get('anon_csrf') or secrets.token_urlsafe(24)
-    r=HTMLResponse(j.get_template(template).render(user=u,csrf=csrf,brand=setting(c,'brand'),msg=req.query_params.get('msg','')[:150],**ctx))
+    r=HTMLResponse(j.get_template(template).render(user=u,csrf=csrf,current_path=req.url.path,brand=setting(c,'brand'),msg=req.query_params.get('msg','')[:150],**ctx))
     if not u:r.set_cookie('anon_csrf',csrf,httponly=True,samesite='strict',max_age=7200)
     return r
 
