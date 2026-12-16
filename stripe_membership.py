@@ -37,19 +37,30 @@ def api(method,path,data=None,idem=None):
     if not isinstance(obj,dict) or obj.get('livemode') is not False:raise ValueError('Expected test object.')
     return obj
 
-def owned(c,uid):return c.execute('SELECT * FROM stripe_membership_orders WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 1',(uid,)).fetchone()
-def order(c,oid):return c.execute('SELECT * FROM stripe_membership_orders WHERE id=?',(oid,)).fetchone()
+def owned(c,uid):return BookingStore(c,'sqlite').one('membership_owned',uid)
+def order(c,oid):return BookingStore(c,'sqlite').one('membership_order',oid)
 def managed(c,uid):return enabled() or owned(c,uid) is not None
 
+
+def entitlement_shared(store,uid,now):
+    """Read only a current, invoice-backed entitlement; no provider calls."""
+    import onboarding, companion
+    from datetime import datetime,timezone
+    r=store.one('membership_owned',uid)
+    if not r or r['revoked'] or r['status']!='active' or not 0<r['verified']<=now<r['verified']+FRESH or r['period_end']<=now:return None
+    p=store.one('profile_full',uid)
+    if not p or p['appointment_status']!='completed' or p['version']!=onboarding.VERSION or not p['approved'] or not p['confirmed'] or p['ends']>datetime.fromtimestamp(now,timezone.utc).isoformat():return None
+    if p['appointment_id']!=r['appointment_id'] or p['revision']!=r['revision']:return None
+    if not store.one('membership_consent',uid,companion.VERSION):return None
+    if not store.one('membership_paid_evidence',r['id'],r['amount'],r['period_end'],r['verified'],now,now):return None
+    return {'price':r['amount'],'period_end':min(r['period_end'],r['verified']+FRESH),'renew':0 if r['cancel_requested'] else r['renew'],'cycle':0}
+
+
 def entitlement(c,uid):
-    r=owned(c,uid);now=int(time.time())
-    if not r or not enabled() or r['revoked'] or r['status']!='active' or not r['verified'] or r['verified']+FRESH<=now:return None
+    if not enabled():return None
     try:key()
     except ValueError:return None
-    import onboarding
-    p=onboarding.context(c,uid)
-    if not p or p['appointment_id']!=r['appointment_id'] or p['revision']!=r['revision']:return None
-    return {'price':r['amount'],'period_end':min(r['period_end'],r['verified']+FRESH),'renew':r['renew'],'cycle':0}
+    return entitlement_shared(BookingStore(c,'sqlite'),uid,int(time.time()))
 
 def revoke(c,uid):
     c.execute("UPDATE stripe_membership_orders SET revoked=1,cancel_requested=1,period_end=0,renew=0,generation=generation+1 WHERE user_id=? AND status NOT IN ('expired','canceled','incomplete_expired')",(uid,))

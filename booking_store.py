@@ -20,6 +20,8 @@ SQLITE = {
     'intake_appointment': "INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'booked')",
     'delete_intake_profile': 'DELETE FROM companion_intakes WHERE user_id=?',
     'membership_order': 'SELECT * FROM stripe_membership_orders WHERE id=?',
+    'membership_owned': "SELECT * FROM stripe_membership_orders WHERE user_id=? ORDER BY CASE WHEN status IN ('expired','canceled','incomplete_expired') THEN 1 ELSE 0 END,created DESC,id DESC LIMIT 1",
+    'membership_paid_evidence': 'SELECT 1 FROM stripe_membership_invoices WHERE order_id=? AND amount=? AND period_end=? AND verified=? AND valid=1 AND period_start<=? AND period_end>?',
     'membership_open': "SELECT id FROM stripe_membership_orders WHERE user_id=? AND status NOT IN ('expired','canceled','incomplete_expired')",
     'membership_consent': 'SELECT 1 FROM companion_consents WHERE user_id=? AND version=?',
     'membership_reserve': 'INSERT INTO stripe_membership_orders(id,user_id,amount,created,expires,appointment_id,revision) VALUES(?,?,?,?,?,?,?)',
