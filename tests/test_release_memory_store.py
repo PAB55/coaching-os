@@ -122,3 +122,22 @@ def test_expiry_and_goal_deletion(db):
         m.save_bookmark(s,1,10,'next',200)
         db.execute('DELETE FROM companion_goals WHERE id=10')
         assert not s.one('memory_bookmark_entries',1,0)
+
+
+@pytest.mark.parametrize('global_limit,user_limit', [(0,2),(3,0),(-1,2),(3,-1),(True,2),(3,True),(3,1.5),(None,2)])
+def test_invalid_quota_is_side_effect_free(db,global_limit,user_limit):
+    s=Store(db)
+    with db:
+        assert m.reserve(s,1,'day',global_limit,user_limit) is None
+    assert s.one('memory_global_usage','day')['n']==0
+    assert s.one('memory_read',1) is None
+
+
+def test_disabled_quota_does_not_rotate_existing_ticket(db):
+    s=Store(db)
+    with db:
+        ticket=m.reserve(s,1,'day',3,2)
+        assert ticket
+        assert m.reserve(s,1,'day',3,0) is None
+    assert s.one('memory_global_usage','day')['n']==1
+    assert s.one('memory_read',1)['nonce']==ticket
