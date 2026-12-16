@@ -2,6 +2,7 @@
 from request_security import bounded_body, token_equal
 from booking_store import BookingStore
 import session_store
+import access_recovery
 import csv, hashlib, hmac, io, os, re, secrets, sqlite3, time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta, date
@@ -320,7 +321,7 @@ async def mutate(req:Request,action:str):
             c.execute('INSERT INTO privacy(user_id,kind) VALUES(?,?)',(uid,g('kind')))
         elif action=='password':
             if not verify(g('current'),u['password']) or not 12<=len(g('new'))<=128:fail(400,'Current password or new password invalid.')
-            c.execute('UPDATE users SET password=? WHERE id=?',(password(g('new')),uid));session_store.revoke_user(BookingStore(c,'sqlite'),uid);c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));r=redirect('/login');r.delete_cookie('session');return r
+            access_recovery.change_password(BookingStore(c,'sqlite'),uid,password(g('new')));r=redirect('/login');r.delete_cookie('session');return r
         elif action=='stage':
             if g('stage') not in STAGES:fail(400,'Invalid stage.')
             c.execute('UPDATE leads SET stage=? WHERE id=?',(g('stage'),getrow(c,'leads',id_())['id']))

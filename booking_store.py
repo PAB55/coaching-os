@@ -6,6 +6,14 @@ from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 SQLITE = {
+    'access_client': "SELECT id FROM users WHERE id=? AND role='client'",
+    'access_invalidate': 'UPDATE access_tokens SET used=1 WHERE user_id=? AND used=0',
+    'access_insert': 'INSERT INTO access_tokens(digest,user_id,expires) VALUES(?,?,?)',
+    'access_valid': "SELECT t.user_id FROM access_tokens t JOIN users u ON u.id=t.user_id WHERE t.digest=? AND t.used=0 AND t.expires>? AND u.role='client'",
+    'access_claim': 'UPDATE access_tokens SET used=1 WHERE digest=? AND used=0 AND expires>?',
+    'access_password': "UPDATE users SET password=? WHERE id=? AND role='client'",
+    'access_rate': 'INSERT INTO rate_limits(key,count,bucket) VALUES(?,1,?) ON CONFLICT(key) DO UPDATE SET count=CASE WHEN rate_limits.bucket=excluded.bucket THEN rate_limits.count+1 ELSE 1 END,bucket=excluded.bucket',
+    'access_rate_read': 'SELECT count FROM rate_limits WHERE key=?',
     'mfa_start': 'INSERT INTO mfa(user_id,secret,created) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET secret=excluded.secret,created=excluded.created,last_step=-1 WHERE mfa.active=0',
     'mfa_enable': 'UPDATE mfa SET active=1 WHERE user_id=? AND active=0 AND secret=? AND created=?',
     'mfa_delete': 'DELETE FROM mfa WHERE user_id=?',
