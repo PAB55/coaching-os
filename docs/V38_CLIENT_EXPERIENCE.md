@@ -1,0 +1,5 @@
+# V38 — conversation-first client experience
+
+The existing application now prioritizes the companion conversation for eligible clients, with profile, billing and privacy controls grouped in an expandable panel. Locked clients continue to see mandatory onboarding and consent controls before chat. Crisis resources and the nonclinical disclosure remain visible. The client home page adds direct links to companion, development, initial session, resources and video sessions. Mobile navigation indicates the current page and reduces duplicate links. Voice controls are optional and expandable.
+
+Verification: 15 targeted local regression tests passed, including the new UI access/withdrawal test. Six source/test files matched their local SHA-256 Git blob IDs. Schema drift and three owner skills static checks passed. No live provider, full regression, PostgreSQL server execution or public hosting. Browser interaction and final visual acceptance remain outstanding. This is a first client UX refinement, not a commercial UI sign-off.

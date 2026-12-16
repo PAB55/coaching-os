@@ -1,10 +1,11 @@
 """Synthetic-only Stripe Billing. Invoice-backed short-lived entitlement, separate ledger."""
 import service_control
+from booking_store import BookingStore
 from request_security import bounded_body, token_equal
 import os,time,re,secrets,hmac,asyncio
 from urllib.parse import parse_qs
 import httpx
-from fastapi import Request
+from fastapi import Request, HTTPException
 from fastapi.responses import RedirectResponse
 from stripe_intake import verify_event,checkout_url
 
@@ -36,19 +37,30 @@ def api(method,path,data=None,idem=None):
     if not isinstance(obj,dict) or obj.get('livemode') is not False:raise ValueError('Expected test object.')
     return obj
 
-def owned(c,uid):return c.execute('SELECT * FROM stripe_membership_orders WHERE user_id=? ORDER BY created DESC,rowid DESC LIMIT 1',(uid,)).fetchone()
-def order(c,oid):return c.execute('SELECT * FROM stripe_membership_orders WHERE id=?',(oid,)).fetchone()
+def owned(c,uid):return BookingStore(c,'sqlite').one('membership_owned',uid)
+def order(c,oid):return BookingStore(c,'sqlite').one('membership_order',oid)
 def managed(c,uid):return enabled() or owned(c,uid) is not None
 
+
+def entitlement_shared(store,uid,now):
+    """Read only a current, invoice-backed entitlement; no provider calls."""
+    import onboarding, companion
+    from datetime import datetime,timezone
+    r=store.one('membership_owned',uid)
+    if not r or r['revoked'] or r['status']!='active' or not 0<r['verified']<=now<r['verified']+FRESH or r['period_end']<=now:return None
+    p=store.one('profile_full',uid)
+    if not p or p['appointment_status']!='completed' or p['version']!=onboarding.VERSION or not p['approved'] or not p['confirmed'] or p['ends']>datetime.fromtimestamp(now,timezone.utc).isoformat():return None
+    if p['appointment_id']!=r['appointment_id'] or p['revision']!=r['revision']:return None
+    if not store.one('membership_consent',uid,companion.VERSION):return None
+    if not store.one('membership_paid_evidence',r['id'],r['amount'],r['period_end'],r['verified'],now,now):return None
+    return {'price':r['amount'],'period_end':min(r['period_end'],r['verified']+FRESH),'renew':0 if r['cancel_requested'] else r['renew'],'cycle':0}
+
+
 def entitlement(c,uid):
-    r=owned(c,uid);now=int(time.time())
-    if not r or not enabled() or r['revoked'] or r['status']!='active' or not r['verified'] or r['verified']+FRESH<=now:return None
+    if not enabled():return None
     try:key()
     except ValueError:return None
-    import onboarding
-    p=onboarding.context(c,uid)
-    if not p or p['appointment_id']!=r['appointment_id'] or p['revision']!=r['revision']:return None
-    return {'price':r['amount'],'period_end':min(r['period_end'],r['verified']+FRESH),'renew':r['renew'],'cycle':0}
+    return entitlement_shared(BookingStore(c,'sqlite'),uid,int(time.time()))
 
 def revoke(c,uid):
     c.execute("UPDATE stripe_membership_orders SET revoked=1,cancel_requested=1,period_end=0,renew=0,generation=generation+1 WHERE user_id=? AND status NOT IN ('expired','canceled','incomplete_expired')",(uid,))
@@ -61,6 +73,39 @@ def session_check(o,s):
     ident(s.get('id'),'cs_test_')
     if s.get('livemode') is not False or s.get('mode')!='subscription' or s.get('client_reference_id')!=o['id'] or s.get('currency')!='usd' or s.get('amount_total')!=o['amount'] or (o['session_id'] and s['id']!=o['session_id']):raise ValueError('Checkout mismatch.')
 
+def reserve_checkout(store,actor,oid,confirmed,amount,now=None):
+    """Reserve one test order under the shared writer lock; no provider calls."""
+    import onboarding,companion
+    from datetime import datetime,timezone
+    now=int(time.time()) if now is None else now
+    if actor['role']!='client' or actor['region']!='NY' or confirmed is not True or amount!=str(PRICE):
+        raise HTTPException(403,'Confirmed onboarding and billing consent required.')
+    uid=actor['id'];p=store.one('profile_full',uid)
+    if not p or p['appointment_status']!='completed' or p['version']!=onboarding.VERSION or not p['approved'] or not p['confirmed'] or p['ends']>datetime.fromtimestamp(now,timezone.utc).isoformat() or not store.one('membership_consent',uid,companion.VERSION):
+        raise HTTPException(403,'Confirmed onboarding and billing consent required.')
+    if store.one('membership_open',uid):raise HTTPException(409,'Existing subscription or pending checkout.')
+    store.execute('membership_reserve',oid,uid,PRICE,now,now+3600,p['appointment_id'],p['revision'])
+    return oid
+
+
+def bind_session(store,oid,s):
+    """Retain a verified test checkout ID even if cancellation raced creation."""
+    r=store.one('membership_order',oid)
+    if not r:raise ValueError('Membership order not found.')
+    session_check(r,s)
+    if store.execute('membership_bind',s['id'],oid,s['id']).rowcount!=1:
+        raise ValueError('Checkout mapping changed.')
+    return r
+
+
+def request_cancel(store,oid,actor):
+    """Idempotently fence any in-flight provider snapshot on first cancellation."""
+    r=store.one('membership_order',oid)
+    if not r or actor['role'] not in ('owner','client') or (actor['role']=='client' and r['user_id']!=actor['id']):
+        raise HTTPException(404,'Membership not found.')
+    store.execute('membership_cancel',oid)
+
+
 def create(a,oid,base,control_snapshot):
     with a.db() as c:
         if service_control.state(c)!=control_snapshot or service_control.paused(c):raise ValueError('Checkout availability changed.')
@@ -72,8 +117,7 @@ def create(a,oid,base,control_snapshot):
         s=api('POST','checkout/sessions',{'mode':'subscription','client_reference_id':oid,'payment_method_types[0]':'card','line_items[0][price_data][currency]':'usd','line_items[0][price_data][unit_amount]':str(o['amount']),'line_items[0][price_data][recurring][interval]':'month','line_items[0][price_data][product_data][name]':'Synthetic development membership','line_items[0][quantity]':'1','subscription_data[metadata][membership_order]':oid,'success_url':base+'/stripe-membership','cancel_url':base+'/stripe-membership','expires_at':str(o['expires'])},'membership-create-'+oid)
     session_check(o,s)
     with a.db(True) as c:
-        r=order(c,oid);session_check(r,s)
-        c.execute('UPDATE stripe_membership_orders SET session_id=? WHERE id=?',(s['id'],oid))
+        r=bind_session(BookingStore(c,'sqlite'),oid,s)
         if r['cancel_requested'] or service_control.state(c)!=control_snapshot:raise_after=True
         else:raise_after=False
     if raise_after:raise ValueError('Cancellation pending or checkout availability changed.')
@@ -100,12 +144,44 @@ def paid_invoice(o,s,item,sid,cid):
     valid=charge.get('paid') is True and charge.get('status')=='succeeded' and charge.get('amount_refunded')==0 and charge.get('disputed') is False
     return (iid,start,end,int(valid))
 
+TERMINAL=('expired','canceled','incomplete_expired')
+
+
+def claim_reconciliation(store,oid):
+    """Fence concurrent provider snapshots and fail closed during retrieval."""
+    row=store.one('membership_order',oid)
+    if not row:raise ValueError('Membership order not found.')
+    o=dict(row)
+    if o['status'] in TERMINAL:return o,None
+    gen=o['generation']+1
+    if store.execute('membership_claim',gen,oid,o['generation']).rowcount!=1:
+        raise ValueError('Membership generation changed.')
+    return o,gen
+
+
+def apply_reconciliation(store,oid,gen,status,sid,cid,end,renew,inv,now):
+    """Apply a verified snapshot in the caller-owned writer transaction."""
+    r=store.one('membership_order',oid)
+    if not r or r['generation']!=gen:return 'superseded'
+    if (sid and r['subscription_id'] and r['subscription_id']!=sid) or (cid and r['customer_id'] and r['customer_id']!=cid):
+        raise ValueError('Provider mapping changed.')
+    if inv:
+        iid,start,finish,valid=inv
+        previous=store.one('membership_invoice',iid)
+        if previous and (previous['order_id']!=oid or previous['amount']!=r['amount'] or previous['period_start']!=start or previous['period_end']!=finish):
+            raise ValueError('Invoice mapping changed.')
+        store.execute('membership_invoice_upsert',iid,oid,r['amount'],start,finish,now,valid)
+    end=0 if r['revoked'] or status!='active' else end
+    renew=0 if r['revoked'] or r['cancel_requested'] or status!='active' else renew
+    if store.execute('membership_apply',status,sid,cid,end,renew,now,oid,gen).rowcount!=1:
+        raise ValueError('Membership generation changed.')
+    return status
+
+
 def reconcile(a,oid):
-    # Claim a monotonically increasing generation. Disable stale entitlement while reconciling.
     with a.db(True) as c:
-        o=dict(order(c,oid))
-        if o['status'] in ('expired','canceled','incomplete_expired'):return o['status']
-        gen=o['generation']+1;c.execute('UPDATE stripe_membership_orders SET generation=?,verified=0 WHERE id=?',(gen,oid))
+        o,gen=claim_reconciliation(BookingStore(c,'sqlite'),oid)
+        if gen is None:return o['status']
     if not o['session_id']:raise ValueError('Retry checkout creation or resolve unknown checkout manually.')
     cs=api('GET','checkout/sessions/'+o['session_id']);session_check(o,cs)
     if cs.get('status')=='open' and o['cancel_requested']:
@@ -129,15 +205,7 @@ def reconcile(a,oid):
             if inv and inv[3] and inv[1]<=int(time.time())<inv[2]:end=inv[2]
         renew=int(status=='active' and s.get('cancel_at_period_end') is False and not o['cancel_requested'])
     with a.db(True) as c:
-        r=order(c,oid)
-        if r['generation']!=gen:return 'superseded'
-        if inv:
-            iid,start,finish,valid=inv
-            previous=c.execute('SELECT * FROM stripe_membership_invoices WHERE id=?',(iid,)).fetchone()
-            if previous and (previous['order_id']!=oid or previous['period_start']!=start or previous['period_end']!=finish):raise ValueError('Invoice mapping changed.')
-            c.execute('INSERT INTO stripe_membership_invoices VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET verified=excluded.verified,valid=excluded.valid',(iid,oid,o['amount'],start,finish,int(time.time()),valid))
-        c.execute('UPDATE stripe_membership_orders SET status=?,subscription_id=COALESCE(?,subscription_id),customer_id=COALESCE(?,customer_id),period_end=?,renew=?,verified=? WHERE id=?',(status,sid,cid,0 if r['revoked'] else end,renew,int(time.time()),oid))
-        return status
+        return apply_reconciliation(BookingStore(c,'sqlite'),oid,gen,status,sid,cid,end,renew,inv,int(time.time()))
 
 def tick(a,limit=100):
     if not enabled():return {'checked':0,'errors':0}
@@ -174,8 +242,7 @@ def register(a):
                         oid=obj.get('client_reference_id');o=order(c,oid)
                         if not o:return {'received':True}
                         # Event is a routing hint only; retrieval is authoritative.
-                        session_check(o,obj)
-                        if not o['session_id']:c.execute('UPDATE stripe_membership_orders SET session_id=? WHERE id=?',(obj['id'],oid))
+                        bind_session(BookingStore(c,'sqlite'),oid,obj)
                     elif typ in ('invoice.paid','invoice.payment_failed','customer.subscription.updated','customer.subscription.deleted'):
                         sid=obj.get('id') if typ.startswith('customer.') else obj.get('subscription');r=c.execute('SELECT id FROM stripe_membership_orders WHERE subscription_id=?',(sid,)).fetchone();oid=r[0] if r else None
                     elif typ=='charge.refunded':
@@ -201,11 +268,7 @@ def register(a):
             elif action=='start':
                 if service_control.paused(c):a.fail(503,'New membership checkout temporarily paused.')
                 control_snapshot=service_control.state(c)
-                p=onboarding.context(c,uid)
-                if u['role']!='client' or u['region']!='NY' or not p or not cp.consent(a,c,uid) or f.get('confirm')!='yes' or f.get('amount')!=str(PRICE):a.fail(403,'Confirmed onboarding and billing consent required.')
-                r=owned(c,uid)
-                if r and r['status'] not in ('expired','canceled','incomplete_expired'):a.fail(409,'Existing subscription or pending checkout.')
-                oid=secrets.token_hex(24);now=int(time.time());c.execute('INSERT INTO stripe_membership_orders(id,user_id,amount,created,expires,appointment_id,revision) VALUES(?,?,?,?,?,?,?)',(oid,uid,PRICE,now,now+3600,p['appointment_id'],p['revision']))
+                oid=reserve_checkout(BookingStore(c,'sqlite'),u,secrets.token_hex(24),f.get('confirm')=='yes',f.get('amount'))
             elif action in ('refresh','retry','cancel'):
                 oid=f.get('order','');r=order(c,oid)
                 if not r or (u['role']=='client' and r['user_id']!=uid):a.fail(404,'Membership not found.')
@@ -213,7 +276,7 @@ def register(a):
                     if service_control.paused(c):a.fail(503,'New checkout requests temporarily paused.')
                     control_snapshot=service_control.state(c)
                 if action=='retry' and (u['role']!='client' or r['cancel_requested'] or not onboarding.ready(c,uid) or not cp.consent(a,c,uid)):a.fail(403,'Checkout unavailable.')
-                if action=='cancel':c.execute('UPDATE stripe_membership_orders SET cancel_requested=1,renew=0,generation=generation+1 WHERE id=?',(oid,))
+                if action=='cancel':request_cancel(BookingStore(c,'sqlite'),oid,u)
             else:a.fail(404,'Unknown action.')
         try:
             if action=='portal':

@@ -2,6 +2,7 @@
 Authoritative retrieval, durable holds, idempotent creation/refund. Local polling only.
 """
 from request_security import bounded_body, token_equal
+from booking_store import BookingStore, reserve_intake, finalize_paid_intake
 import os,time,secrets,hmac,re,hashlib,json
 from datetime import datetime,timezone
 from urllib.parse import parse_qs,urlsplit
@@ -77,13 +78,7 @@ def reconcile(a,oid):
             if s.get('status')!='complete' or s.get('payment_status')!='paid':return 'pending'
             pi=s.get('payment_intent');
             if not isinstance(pi,str) or not re.fullmatch(r'pi_[A-Za-z0-9]+',pi):raise ValueError('Missing payment intent.')
-            slot=a.one(c,'SELECT * FROM slots WHERE id=?',o['slot_id']);p=onboarding.profile(c,o['user_id'])
-            conflict=a.one(c,"SELECT 1 FROM appointments a JOIN slots s ON s.id=a.slot_id WHERE a.status!='cancelled' AND s.starts<? AND s.ends>?",slot['ends'],slot['starts'])
-            if o['cancel_requested'] or slot['closed'] or conflict or (p and p['appointment_status']!='cancelled') or slot['starts']<=datetime.now(timezone.utc).isoformat():
-                c.execute("UPDATE stripe_intake_orders SET status='refund_due',payment_intent=? WHERE id=?",(pi,oid));return 'refund_due'
-            aid=c.execute("INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'booked')",(o['user_id'],o['slot_id'])).lastrowid
-            c.execute('DELETE FROM companion_intakes WHERE user_id=?',(o['user_id'],));c.execute('INSERT INTO companion_intakes(user_id,appointment_id,version) VALUES(?,?,?)',(o['user_id'],aid,onboarding.VERSION))
-            c.execute("UPDATE stripe_intake_orders SET status='booked',payment_intent=?,appointment_id=? WHERE id=?",(pi,aid,oid));u=a.one(c,'SELECT email FROM users WHERE id=?',o['user_id']);a.job(c,u['email'],'appointment','Test-mode paid intake booked.',f'appointment:{aid}');a.audit(c,None,'stripe_test_intake_booked',oid);return 'booked'
+            return finalize_paid_intake(BookingStore(c,'sqlite'),oid,pi,onboarding.VERSION)
     # Cancelled bookings move to refund_due atomically via onboarding.refund.
     if o['status']=='booked':return 'booked'
     # A refund is not marked complete until Stripe confirms success. Retrying the same key is idempotent.
@@ -153,12 +148,10 @@ def register(a):
             if not token_equal(u['csrf'],f.get('csrf','')):a.fail(403,'Invalid CSRF.')
             if action=='start':
                 if u['role']!='client' or u['region']!='NY' or f.get('agree')!='yes' or f.get('pay')!='yes':a.fail(403,'Explicit synthetic intake and fee consent required.')
-                fee=onboarding.demo_fee();p=onboarding.profile(c,uid)
+                fee=onboarding.demo_fee()
                 if fee<50 or f.get('amount')!=str(fee):a.fail(409,'Review configured test fee (minimum $0.50).')
-                if (p and p['appointment_status']!='cancelled') or a.one(c,"SELECT 1 FROM stripe_intake_orders WHERE user_id=? AND status IN ('pending','refund_due')",uid):a.fail(409,'Resolve existing intake order first.')
-                sid=a.integer(f.get('slot'));slot=next((s for s in onboarding.available(a,c) if s['id']==sid),None);now=int(time.time());expires=now+3600
-                if not slot or datetime.fromisoformat(slot['starts']).timestamp()<=expires:a.fail(409,'Select a slot more than one hour away.')
-                oid=secrets.token_hex(24);c.execute("INSERT INTO stripe_intake_orders(id,user_id,slot_id,amount,created,expires,status) VALUES(?,?,?,?,?,?,'pending')",(oid,uid,sid,fee,now,expires))
+                sid=a.integer(f.get('slot'));oid=secrets.token_hex(24)
+                reserve_intake(BookingStore(c,'sqlite'),uid,sid,fee,oid)
             elif action in ('retry','refresh','cancel'):
                 oid=f.get('order','');o=order(c,oid)
                 if not o or (u['role']=='client' and o['user_id']!=uid):a.fail(404,'Order not found.')

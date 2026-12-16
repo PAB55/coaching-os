@@ -1,5 +1,7 @@
 """Coaching OS — loopback-only synthetic sandbox. No live providers or external sends."""
 from request_security import bounded_body, token_equal
+from booking_store import BookingStore
+import session_store
 import csv, hashlib, hmac, io, os, re, secrets, sqlite3, time
 from contextlib import contextmanager
 from datetime import datetime, timezone, timedelta, date
@@ -120,7 +122,7 @@ async def guard(req,call_next):
     return r
 
 def identity(c,req):
-    token=req.cookies.get('session','');return one(c,'SELECT u.*,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=? AND s.expires>?',hashlib.sha256(token.encode()).hexdigest(),int(time.time())) if token else None
+    return session_store.identity(BookingStore(c,'sqlite'),req.cookies.get('session',''))
 def auth(c,req,role=None):
     u=identity(c,req)
     if not u:fail(401,'Sign in required.')
@@ -129,7 +131,7 @@ def auth(c,req,role=None):
 
 def page(req,c,template,**ctx):
     u=identity(c,req);csrf=u['csrf'] if u else req.cookies.get('anon_csrf') or secrets.token_urlsafe(24)
-    r=HTMLResponse(j.get_template(template).render(user=u,csrf=csrf,brand=setting(c,'brand'),msg=req.query_params.get('msg','')[:150],**ctx))
+    r=HTMLResponse(j.get_template(template).render(user=u,csrf=csrf,current_path=req.url.path,brand=setting(c,'brand'),msg=req.query_params.get('msg','')[:150],**ctx))
     if not u:r.set_cookie('anon_csrf',csrf,httponly=True,samesite='strict',max_age=7200)
     return r
 
@@ -217,7 +219,9 @@ def owner(req:Request):
     with db() as c:
         auth(c,req,'owner');tab=req.query_params.get('tab','overview');q=req.query_params.get('q','')[:120]
         if tab not in ['overview','leads','calendar','clients','programs','resources','finance','automation','settings']:tab='overview'
-        return page(req,c,'owner.html',tab=tab,m=metrics(c),stages=STAGES,interests=INTERESTS,leads=allrows(c,'SELECT * FROM leads WHERE name LIKE ? OR email LIKE ? ORDER BY id DESC','%'+q+'%','%'+q+'%'),q=q,slots=open_slots(c,'discovery'),session_slots=open_slots(c,'session'),appointments=allrows(c,'SELECT a.*,s.starts,s.ends,COALESCE(u.name,l.name) AS name FROM appointments a JOIN slots s ON s.id=a.slot_id LEFT JOIN users u ON u.id=a.user_id LEFT JOIN leads l ON l.id=a.lead_id ORDER BY s.starts'),clients=allrows(c,"SELECT * FROM users WHERE role='client'"),purchases=allrows(c,'SELECT p.*,u.name,pr.name AS program FROM purchases p JOIN users u ON u.id=p.user_id JOIN programs pr ON pr.id=p.program_id ORDER BY p.id DESC'),subscriptions=allrows(c,'SELECT s.*,u.name AS client_name,p.name AS program FROM subscriptions s JOIN users u ON u.id=s.user_id JOIN programs p ON p.id=s.program_id ORDER BY s.id DESC'),balance=lambda x:balance(c,x),programs=allrows(c,'SELECT * FROM programs'),resources=allrows(c,'SELECT * FROM resources'),tasks=allrows(c,'SELECT t.*,COALESCE(u.name,l.name,\'Owner\') AS name FROM tasks t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN leads l ON l.id=t.lead_id ORDER BY t.done,t.id DESC'),expenses=allrows(c,'SELECT * FROM expenses ORDER BY day DESC'),jobs=allrows(c,'SELECT * FROM outbox ORDER BY id DESC LIMIT 200'),privacy=allrows(c,'SELECT p.*,u.name FROM privacy p JOIN users u ON u.id=p.user_id ORDER BY p.id DESC'),events=allrows(c,'SELECT * FROM audit ORDER BY id DESC LIMIT 100'),agreement=one(c,'SELECT * FROM agreements ORDER BY version DESC LIMIT 1'))
+        import analytics
+        digital=analytics.report(__import__('sys').modules[__name__],c) if tab=='overview' else None
+        return page(req,c,'owner.html',tab=tab,m=metrics(c),digital=digital,stages=STAGES,interests=INTERESTS,leads=allrows(c,'SELECT * FROM leads WHERE name LIKE ? OR email LIKE ? ORDER BY id DESC','%'+q+'%','%'+q+'%'),q=q,slots=open_slots(c,'discovery'),session_slots=open_slots(c,'session'),appointments=allrows(c,'SELECT a.*,s.starts,s.ends,COALESCE(u.name,l.name) AS name FROM appointments a JOIN slots s ON s.id=a.slot_id LEFT JOIN users u ON u.id=a.user_id LEFT JOIN leads l ON l.id=a.lead_id ORDER BY s.starts'),clients=allrows(c,"SELECT * FROM users WHERE role='client'"),purchases=allrows(c,'SELECT p.*,u.name,pr.name AS program FROM purchases p JOIN users u ON u.id=p.user_id JOIN programs pr ON pr.id=p.program_id ORDER BY p.id DESC'),subscriptions=allrows(c,'SELECT s.*,u.name AS client_name,p.name AS program FROM subscriptions s JOIN users u ON u.id=s.user_id JOIN programs p ON p.id=s.program_id ORDER BY s.id DESC'),balance=lambda x:balance(c,x),programs=allrows(c,'SELECT * FROM programs'),resources=allrows(c,'SELECT * FROM resources'),tasks=allrows(c,'SELECT t.*,COALESCE(u.name,l.name,\'Owner\') AS name FROM tasks t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN leads l ON l.id=t.lead_id ORDER BY t.done,t.id DESC'),expenses=allrows(c,'SELECT * FROM expenses ORDER BY day DESC'),jobs=allrows(c,'SELECT * FROM outbox ORDER BY id DESC LIMIT 200'),privacy=allrows(c,'SELECT p.*,u.name FROM privacy p JOIN users u ON u.id=p.user_id ORDER BY p.id DESC'),events=allrows(c,'SELECT * FROM audit ORDER BY id DESC LIMIT 100'),agreement=one(c,'SELECT * FROM agreements ORDER BY version DESC LIMIT 1'))
 @app.get('/portal')
 def portal(req:Request):
     with db() as c:
@@ -266,9 +270,9 @@ async def mutate(req:Request,action:str):
             if not acct or len(p)>256 or not verify(p,acct['password']):return PlainTextResponse('Invalid credentials.',401)
             m=one(c,'SELECT active FROM mfa WHERE user_id=?',acct['id'])
             if m and m['active'] and not security.check(__import__('sys').modules[__name__],c,acct['id'],g('code')):return PlainTextResponse('Invalid credentials or second factor.',401)
-            token=secrets.token_urlsafe(32);c.execute('INSERT INTO sessions VALUES(?,?,?,?)',(hashlib.sha256(token.encode()).hexdigest(),acct['id'],secrets.token_urlsafe(24),int(time.time())+8*3600));r=redirect('/owner' if acct['role']=='owner' else '/portal');r.set_cookie('session',token,httponly=True,samesite='strict',max_age=8*3600);r.delete_cookie('anon_csrf');return r
+            token=session_store.issue(BookingStore(c,'sqlite'),acct['id'],previous=req.cookies.get('session',''));r=redirect('/owner' if acct['role']=='owner' else '/portal');r.set_cookie('session',token,httponly=True,samesite='strict',max_age=session_store.TTL);r.delete_cookie('anon_csrf');return r
         if action=='logout':
-            auth(c,req);c.execute('DELETE FROM sessions WHERE token=?',(hashlib.sha256(req.cookies['session'].encode()).hexdigest(),));r=redirect('/');r.delete_cookie('session');return r
+            auth(c,req);session_store.revoke(BookingStore(c,'sqlite'),req.cookies['session']);r=redirect('/');r.delete_cookie('session');return r
         if action=='lead':
             if g('adult')!='yes' or g('region')!='NY' or g('interest') not in INTERESTS:fail(400,'Adult NY sandbox inquiries only.')
             key='lead:'+str(req.client.host if req.client else 'local');bucket=int(time.time())//300
@@ -299,16 +303,8 @@ async def mutate(req:Request,action:str):
             c.execute('INSERT OR IGNORE INTO acceptances(user_id,version) VALUES(?,?)',(uid,ver))
         elif action=='book':book(c,id_('slot'),u=u,purchase=id_('purchase'))
         elif action in ('cancel','owner_cancel','complete'):
-            a=getrow(c,'appointments',id_())
-            if action=='cancel' and a['user_id']!=uid:fail(404,'Appointment not found.')
-            if a['status']!='booked':fail(409,'Appointment is not booked.')
-            if action=='complete' and one(c,'SELECT 1 FROM companion_intakes WHERE appointment_id=?',a['id']):fail(409,'Complete companion intake through its attendance workflow.')
-            c.execute('UPDATE appointments SET status=? WHERE id=?',('completed' if action=='complete' else 'cancelled',a['id']))
-            if action!='complete':
-                import onboarding
-                onboarding.refund(c,a['id'])
-            if action=='complete' and a['lead_id']:
-                c.execute("UPDATE leads SET stage='discovery_completed' WHERE id=?",(a['lead_id'],));c.execute('INSERT INTO tasks(lead_id,title) VALUES(?,?)',(a['lead_id'],'Follow up on discovery session'))
+            from booking_store import BookingStore, transition
+            transition(BookingStore(c,'sqlite'),id_(),u,'complete' if action=='complete' else 'cancel')
         elif action in ('task_add','assign_task'):
             owner_id=uid if action=='task_add' else id_('user')
             if getrow(c,'users',owner_id)['role']!='client':fail(400,'Client required.')
@@ -324,7 +320,7 @@ async def mutate(req:Request,action:str):
             c.execute('INSERT INTO privacy(user_id,kind) VALUES(?,?)',(uid,g('kind')))
         elif action=='password':
             if not verify(g('current'),u['password']) or not 12<=len(g('new'))<=128:fail(400,'Current password or new password invalid.')
-            c.execute('UPDATE users SET password=? WHERE id=?',(password(g('new')),uid));c.execute('DELETE FROM sessions WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));r=redirect('/login');r.delete_cookie('session');return r
+            c.execute('UPDATE users SET password=? WHERE id=?',(password(g('new')),uid));session_store.revoke_user(BookingStore(c,'sqlite'),uid);c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));r=redirect('/login');r.delete_cookie('session');return r
         elif action=='stage':
             if g('stage') not in STAGES:fail(400,'Invalid stage.')
             c.execute('UPDATE leads SET stage=? WHERE id=?',(g('stage'),getrow(c,'leads',id_())['id']))

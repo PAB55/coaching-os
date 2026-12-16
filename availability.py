@@ -1,5 +1,6 @@
 """Atomic owner availability management. No recurring appointments or provider calls."""
 from datetime import datetime, timedelta, timezone
+from booking_store import BookingStore
 
 
 class Conflict(ValueError):
@@ -7,6 +8,10 @@ class Conflict(ValueError):
 
 
 def add(c, start, kind, weeks, tz, now):
+    return add_shared(BookingStore(c, 'sqlite'), start, kind, weeks, tz, now)
+
+
+def add_shared(store, start, kind, weeks, tz, now):
     if kind not in ('session', 'discovery'):
         raise ValueError('Invalid slot kind.')
     if not isinstance(weeks, str) or weeks not in ('1', '4', '8', '12'):
@@ -27,27 +32,38 @@ def add(c, start, kind, weeks, tz, now):
             slots.append((utc.isoformat(), end.isoformat(), kind))
     except (ValueError, OverflowError):
         raise ValueError('Every date must be an unambiguous future Eastern time.') from None
-    # Called inside BEGIN IMMEDIATE. Check the entire batch before inserting anything.
-    for start, end, _ in slots:
-        if c.execute('SELECT 1 FROM slots WHERE closed=0 AND starts<? AND ends>?', (end, start)).fetchone():
-            raise Conflict('One or more dates overlap existing availability; no dates were added.')
+    # All participating writers must share the schedule transaction. Validate the
+    # entire series before changing any rows, even if a caller catches Conflict.
+    planned = []
     for start, end, kind in slots:
-        prior = c.execute('SELECT id,ends,kind,closed FROM slots WHERE starts=?', (start,)).fetchone()
+        if (store.one('availability_overlap', end, start) or store.one('overlap', end, start)
+                or store.one('held', end, start)):
+            raise Conflict('One or more dates overlap existing availability or bookings; no dates were added.')
+        prior = store.one('availability_start', start)
         if prior and (not prior['closed'] or prior['ends'] != end or prior['kind'] != kind):
             raise Conflict('A withdrawn slot at this time has a different type. Choose another start time.')
+        if prior and store.one('unsettled_slot', prior['id']):
+            raise Conflict('An unsettled payment references this slot.')
+        planned.append((start, end, kind, prior))
+    for start, end, kind, prior in planned:
         if prior:
-            c.execute('UPDATE slots SET closed=0 WHERE id=?', (prior['id'],))
+            if store.execute('availability_reopen', prior['id']).rowcount != 1:
+                raise Conflict('Availability changed; roll back the transaction.')
         else:
-            c.execute('INSERT INTO slots(starts,ends,kind) VALUES(?,?,?)', (start,end,kind))
+            store.execute('availability_insert', start, end, kind)
     return len(slots)
 
 
 def remove(c, slot_id, now):
-    row = c.execute('SELECT starts,ends,closed FROM slots WHERE id=?', (slot_id,)).fetchone()
+    return remove_shared(BookingStore(c, 'sqlite'), slot_id, now)
+
+
+def remove_shared(store, slot_id, now):
+    row = store.one('slot', slot_id)
     if not row:
         raise ValueError('Slot not found.')
     if row['starts'] <= now.isoformat():
         raise Conflict('Past slots cannot be removed.')
-    if c.execute("SELECT 1 FROM appointments WHERE slot_id=? AND status!='cancelled'", (slot_id,)).fetchone() or c.execute("SELECT 1 FROM stripe_intake_orders WHERE slot_id=? AND status IN ('pending','booked','refund_due')", (slot_id,)).fetchone():
+    if store.one('occupied', slot_id) or store.one('unsettled_slot', slot_id):
         raise Conflict('An active booking or unsettled payment references this slot. Resolve it before withdrawing availability.')
-    c.execute('UPDATE slots SET closed=1 WHERE id=?', (slot_id,))
+    store.execute('availability_close', slot_id)

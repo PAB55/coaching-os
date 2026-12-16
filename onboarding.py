@@ -6,6 +6,7 @@ import personalization
 import stripe_intake
 from urllib.parse import parse_qs
 from fastapi import Request
+from booking_store import BookingStore, fail
 
 VERSION='planning-intake-v1'
 STYLES={'direct':'Direct checklist','structured':'Step-by-step guidance','reflective':'Review practical options'}
@@ -19,12 +20,11 @@ def demo_fee():
     return int(raw)
 
 def refund(c,appointment_id,now=None):
-    c.execute("UPDATE stripe_intake_orders SET status='refund_due' WHERE appointment_id=? AND status='booked' AND EXISTS(SELECT 1 FROM appointments WHERE id=? AND status='cancelled')",(appointment_id,appointment_id))
-    # Idempotent: one full synthetic refund, exclusively for a cancelled booking.
-    c.execute("UPDATE companion_intake_payments SET refunded=? WHERE appointment_id=? AND refunded IS NULL AND EXISTS(SELECT 1 FROM appointments WHERE id=? AND status='cancelled')",(int(time.time()) if now is None else now,appointment_id,appointment_id))
+    from booking_store import BookingStore, mark_cancelled_refunds
+    mark_cancelled_refunds(BookingStore(c,'sqlite'),appointment_id,now)
 
 def profile(c,uid):
-    return c.execute('SELECT p.*,a.status AS appointment_status,s.starts,s.ends FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id JOIN slots s ON s.id=a.slot_id WHERE p.user_id=?',(uid,)).fetchone()
+    return BookingStore(c,'sqlite').one('profile_full',uid)
 
 def ready(c,uid):
     p=profile(c,uid)
@@ -66,45 +66,55 @@ def register(a):
                 if g('agree')!='yes':a.fail(400,'Consent to structured planning intake required.')
                 fee=demo_fee()
                 if fee and (g('pay')!='yes' or g('amount')!=str(fee)):a.fail(409,'Review and confirm the current simulated session fee.')
-                if p and p['appointment_status']!='cancelled':a.fail(409,'An intake already exists. Contact the owner or cancel a pending booking.')
-                sid=a.integer(g('slot'));s=next((s for s in available(a,c) if s['id']==sid),None)
-                if not s:a.fail(409,'Slot unavailable.')
-                aid=c.execute("INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'booked')",(uid,sid)).lastrowid
-                c.execute('DELETE FROM companion_intakes WHERE user_id=?',(uid,))
-                c.execute('INSERT INTO companion_intakes(user_id,appointment_id,version) VALUES(?,?,?)',(uid,aid,VERSION))
-                if fee:c.execute('INSERT INTO companion_intake_payments(appointment_id,user_id,amount,created) VALUES(?,?,?,?)',(aid,uid,fee,int(time.time())))
-                a.job(c,u['email'],'appointment','A synthetic companion intake appointment was scheduled.',f'appointment:{aid}')
+                from booking_store import book_demo_intake
+                book_demo_intake(BookingStore(c,'sqlite'),uid,a.integer(g('slot')),fee,VERSION)
             elif not p:a.fail(404,'Intake not found.')
             elif action=='complete':
-                if p['appointment_status']!='booked' or p['ends']>now or g('attended')!='yes':a.fail(409,'The booked session must have ended and attendance must be confirmed.')
-                c.execute("UPDATE appointments SET status='completed' WHERE id=?",(p['appointment_id'],))
+                from booking_store import complete_intake
+                complete_intake(BookingStore(c,'sqlite'),uid,u,g('attended')=='yes')
             elif action in ('draft','approve'):
-                if p['appointment_status'] not in ('booked','completed'):a.fail(409,'A valid booked session is required.')
-                if action=='approve' and (p['appointment_status']!='completed' or p['ends']>now or g('reviewed')!='yes'):a.fail(409,'Completed session and owner scope review required.')
-                if p['confirmed']:a.fail(409,'Revoke the existing profile before editing.')
-                domain=g('domain');days=a.integer(g('days'));minutes=a.integer(g('minutes'));blocker=g('blocker');style=g('style');cadence=g('cadence')
-                if domain not in planner.CATALOG or days not in planner.WINDOWS or minutes not in planner.BUDGETS or blocker not in planner.BLOCKERS or style not in STYLES or cadence not in CADENCES:a.fail(400,'Invalid structured questionnaire choices.')
-                if sum(m for _,m in planner.CATALOG[domain][1])>days*minutes:a.fail(400,'Plan exceeds the time budget.')
-                prefs=personalization.intake_values(f,p)
-                if not personalization.validate(prefs):a.fail(400,'Invalid structured personalization choices.')
-                c.execute('UPDATE companion_intakes SET version=?,domain=?,days=?,minutes=?,blocker=?,style=?,cadence=?,approved=?,confirmed=NULL,revision=revision+1,tone=?,detail=?,format=?,accountability=? WHERE user_id=?',(VERSION,domain,days,minutes,blocker,style,cadence,int(time.time()) if action=='approve' else None,*(prefs[k] for k in personalization.FIELDS),uid))
+                values={k:g(k) for k in ('domain','blocker','style','cadence')}
+                values.update(days=a.integer(g('days')),minutes=a.integer(g('minutes')))
+                save_profile(BookingStore(c,'sqlite'),uid,u,action,values,personalization.intake_values(f,p),g('reviewed')=='yes')
             elif action=='confirm':
-                if p['appointment_status']!='completed' or not p['approved'] or p['version']!=VERSION or g('agree')!='yes' or p['ends']>now:a.fail(403,'Review the approved questionnaire first.')
-                if g('revision')!=str(p['revision']) or g('appointment')!=str(p['appointment_id']):a.fail(409,'The questionnaire changed. Review the latest version.')
-                if not p['confirmed']:
-                    try:gid=planner.make_plan(c,uid,p['domain'],p['days'],p['minutes'],datetime.now(a.TZ).date())
-                    except ValueError as e:a.fail(409,str(e))
-                    c.execute('UPDATE companion_goals SET blocker=? WHERE id=?',(p['blocker'],gid));c.execute('UPDATE companion_intakes SET confirmed=?,goal_id=? WHERE user_id=?',(int(time.time()),gid,uid))
+                confirm_profile(BookingStore(c,'sqlite'),uid,u,g('revision'),g('appointment'),g('agree')=='yes',datetime.now(a.TZ).date())
             elif action in ('reset','revoke'):
-                import client_connector
-                client_connector.revoke(c,uid)
-                import stripe_membership
-                stripe_membership.revoke(c,uid)
-                import engagement
-                engagement.clear(c,uid)
-                if p['appointment_status']=='booked':
-                    c.execute("UPDATE appointments SET status='cancelled' WHERE id=?",(p['appointment_id'],));refund(c,p['appointment_id'])
-                if p['goal_id']:c.execute('DELETE FROM companion_goals WHERE id=? AND user_id=?',(p['goal_id'],uid))
-                c.execute('DELETE FROM companion_intakes WHERE user_id=?',(uid,));c.execute('UPDATE companion_memberships SET renew=0 WHERE user_id=?',(uid,))
+                from booking_store import revoke_companion
+                revoke_companion(BookingStore(c,'sqlite'),uid,u,action)
             a.audit(c,u,'companion_intake_'+action,uid)
             return a.redirect('/onboarding/admin' if owner_action else '/onboarding')
+
+
+def save_profile(store,uid,actor,action,values,prefs,reviewed,now=None):
+    """Shared questionnaire transaction; caller owns authentication and writer lock."""
+    if actor['role']!='owner':fail(403,'Owner required.')
+    if action not in ('draft','approve'):fail(400,'Invalid questionnaire action.')
+    p=store.one('profile_full',uid)
+    if not p:fail(404,'Intake not found.')
+    now=datetime.now(timezone.utc) if now is None else now
+    if p['appointment_status'] not in ('booked','completed'):fail(409,'A valid booked session is required.')
+    if action=='approve' and (p['appointment_status']!='completed' or p['ends']>now.isoformat() or reviewed is not True):fail(409,'Completed session and owner scope review required.')
+    if p['confirmed']:fail(409,'Revoke the existing profile before editing.')
+    domain,days,minutes,blocker,style,cadence=(values[k] for k in ('domain','days','minutes','blocker','style','cadence'))
+    if domain not in planner.CATALOG or days not in planner.WINDOWS or minutes not in planner.BUDGETS or blocker not in planner.BLOCKERS or style not in STYLES or cadence not in CADENCES:fail(400,'Invalid structured questionnaire choices.')
+    if sum(m for _,m in planner.CATALOG[domain][1])>days*minutes:fail(400,'Plan exceeds the time budget.')
+    if not personalization.validate(prefs):fail(400,'Invalid structured personalization choices.')
+    approved=int(now.timestamp()) if action=='approve' else None
+    result=store.execute('save_profile',VERSION,domain,days,minutes,blocker,style,cadence,approved,*(prefs[k] for k in personalization.FIELDS),uid,p['appointment_id'],p['revision'])
+    if result.rowcount!=1:fail(409,'Questionnaire changed.')
+
+
+def confirm_profile(store,uid,actor,revision,appointment,agreed,today,now=None):
+    """Accept exactly the approved revision; create goal and milestones atomically."""
+    if actor['role']!='client' or actor['id']!=uid:fail(403,'Client required.')
+    p=store.one('profile_full',uid)
+    if not p:fail(404,'Intake not found.')
+    now=datetime.now(timezone.utc) if now is None else now
+    if p['appointment_status']!='completed' or not p['approved'] or p['version']!=VERSION or agreed is not True or p['ends']>now.isoformat():fail(403,'Review the approved questionnaire first.')
+    if revision!=str(p['revision']) or appointment!=str(p['appointment_id']):fail(409,'The questionnaire changed. Review the latest version.')
+    if p['confirmed']:return p['goal_id']
+    try:gid=planner.make_plan_shared(store,uid,p['domain'],p['days'],p['minutes'],today)
+    except ValueError as exc:fail(409,str(exc))
+    store.execute('goal_blocker',p['blocker'],gid,uid)
+    if store.execute('confirm_profile',int(now.timestamp()),gid,uid,p['appointment_id'],p['revision']).rowcount!=1:fail(409,'Questionnaire changed.')
+    return gid

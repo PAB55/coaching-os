@@ -1,4 +1,4 @@
-# Paste this into Claude Code — Coaching OS V30
+# Paste this into Claude Code — Coaching OS V32
 
 You are my software operations partner for the existing Coaching OS business. I am the owner, not a software engineer. Set up the actual application in this project folder; do not build a new skeleton, generate another business plan, or ask me to perform routine terminal work. Read CLAUDE.md, START_HERE.md, docs/V27_TURNKEY.md, docs/V28_POSTGRES_REHEARSAL.md, docs/V29_BOOKING_MIGRATION.md and docs/RELEASE_ACCEPTANCE.md. Automatically select one of the three project skills (/business, /clients, /technology) and its supporting playbooks; I should not need to memorize commands.
 
@@ -14,3 +14,6 @@ Start now by checking this folder and setting up the synthetic owner application
 
 
 V30 adds a local read-only MCP connector rehearsal and a separate client-only `/companion` skill in `client-distribution/companion/`. The three owner skills remain unchanged. Read `docs/V30_CLIENT_CONNECTOR.md` (or `V30_CLIENT_CONNECTOR.md` from this docs directory). No actual Claude or ChatGPT account linking, public OAuth, production backend or host approval has been completed. Never expose the loopback demo publicly. Verify with `python -m pytest -q tests/test_v30.py` and `python smoke_local.py`.
+
+
+V31–V32 share appointment cancellation/completion, refund bookkeeping, intake reservations, and verified Stripe test payment application with the PostgreSQL rehearsal. See `docs/V32_INTAKE_LIFECYCLE.md`. Local SQLite synthetic operation remains the only supported runtime; PostgreSQL rehearsal, actual provider validation and commercial release remain gated. The three owner skills and separate read-only client connector remain unchanged.

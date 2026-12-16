@@ -9,7 +9,7 @@ DECLARE
     uid bigint; uid2 bigint; lid bigint; sid bigint; aid bigint; aid2 bigint;
     pid bigint; pch bigint; sub bigint; gid bigint;
 BEGIN
-    IF (SELECT count(*) FROM pg_tables WHERE schemaname='coaching_rehearsal') <> 65 THEN
+    IF (SELECT count(*) FROM pg_tables WHERE schemaname='coaching_rehearsal') <> 66 THEN
         RAISE EXCEPTION 'unexpected table count';
     END IF;
     INSERT INTO users(email,name,password,role) VALUES ('client@example.test','Fixture','not-a-login','client') RETURNING id INTO uid;

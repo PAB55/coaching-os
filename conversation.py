@@ -1,5 +1,6 @@
 """Reviewed, nonclinical conversational replies. No raw text or inferred emotional profiles stored."""
 import re
+import unicodedata
 import planner
 
 FOLLOWUPS = {
@@ -17,18 +18,38 @@ FOLLOWUPS = {
     'unclear': r'(?:i don.t know|not sure|i.m not sure|help me decide|i.m confused)[?.! ]*',
 }
 
+# Only explicit time requests, not arbitrary numbers in a message.
+TIME_REQUEST = re.compile(
+    r"(?:i (?:only )?have|i've got|i have got|just|only|i can spare|i can spend|i can set aside|i have about)\s+"
+    r"(?P<minutes>\d{1,3})\s*(?:minutes?|mins?)(?:\s+(?:today|right now|left|to spare|for this))?"
+    r"(?:[.!?,; ]+(?:what (?:can|should) i (?:do|work on)(?: first| next| today)?|what's realistic|how should i use (?:it|that time)|help me choose a next step))?[?.! ]*"
+)
+
+
+def normalize(text):
+    return unicodedata.normalize('NFKC', text).casefold().replace('’', "'").strip()
+
+
+def explicit_minutes(text):
+    match=TIME_REQUEST.fullmatch(normalize(text))
+    return int(match['minutes']) if match else None
+
+
 def intent(text):
-    t=text.casefold().strip()
+    t=normalize(text)
     for key,pattern in FOLLOWUPS.items():
         if re.fullmatch(pattern,t):return key
-    if re.fullmatch(r'(?:i (?:only )?have|i.ve got|just|only)\s+\d{1,3}\s*(?:minutes?|mins?)(?:\s+(?:today|right now|left|to spare))?[?.! ]*',t):return 'time'
+    if explicit_minutes(text) is not None:return 'time'
     return None
 
 def reply(text,kind,goal,checkin,style):
     step=next((s for s in goal['steps'] if not s['done']),None) if goal else None
     budget=min(goal['minutes'],step['minutes']) if step else 0
     if checkin is not None:budget=min(budget,checkin['available'])
-    if kind=='time':budget=min(budget,int(re.search(r'\d{1,3}',text).group()))
+    if kind=='time':
+        minutes=explicit_minutes(text)
+        if minutes is None:return None
+        budget=min(budget,minutes)
     name=step['title'] if step else None
     if kind=='identity':return "I'm an AI planning tool, not a person or healthcare provider. I can help you organize practical goals, explore options and work through next steps."
     if kind=='greeting':return (f"Hey! Your next milestone is {name}. Want to make a quick plan for today, look at your progress, or talk through what to do next?" if step else "Hey! Want to pick a practical goal or organize your week?")
@@ -42,7 +63,9 @@ def reply(text,kind,goal,checkin,style):
     if kind=='restart':return f"No need to redo the whole plan. {name} is still your next recorded milestone. Try {small} minute(s) to get started, then decide whether to continue. What got in the way: time, materials, or not knowing where to start?"
     if kind=='choice':return f"Absolutely. For {name}, we could either spend {budget} minute(s) on the work itself or use {small} minute(s) to prepare and schedule the rest. Which fits your day better?"
     if kind=='unclear':return f"We can narrow it down. For {name}, would it help more to see a small first action, compare two approaches, or review the deadline?"
-    if kind=='time':return f"That gives us {budget} minute(s) for {name}. Use the first {min(2,budget)} to get your materials ready, then use any remaining time on one small piece. If you don't finish, leave yourself a note for the next block. This doesn't change your saved schedule."
+    if kind=='time':
+        if budget<=2:return f"That gives us {budget} minute(s) for {name}. Pick one small preparation step, such as opening the materials or writing the first task. Leave the rest for another block; your saved schedule stays the same."
+        return f"That gives us {budget} minute(s) for {name}. Use the first 2 to get your materials ready and the remaining {budget-2} on one small piece. If you don't finish, leave yourself a note for the next block. This doesn't change your saved schedule."
     return None
 
 # Encrypted, short-lived browser-held exchanges, not a database transcript.
