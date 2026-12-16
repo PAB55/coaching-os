@@ -20,6 +20,8 @@ SQLITE = {
     'intake_appointment': "INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'booked')",
     'delete_intake_profile': 'DELETE FROM companion_intakes WHERE user_id=?',
     'membership_order': 'SELECT * FROM stripe_membership_orders WHERE id=?',
+    'membership_bind': 'UPDATE stripe_membership_orders SET session_id=? WHERE id=? AND (session_id IS NULL OR session_id=?)',
+    'membership_cancel': "UPDATE stripe_membership_orders SET cancel_requested=1,renew=0,generation=generation+1 WHERE id=? AND cancel_requested=0 AND status NOT IN ('expired','canceled','incomplete_expired')",
     'membership_claim': 'UPDATE stripe_membership_orders SET generation=?,verified=0 WHERE id=? AND generation=?',
     'membership_invoice': 'SELECT * FROM stripe_membership_invoices WHERE id=?',
     'membership_invoice_upsert': 'INSERT INTO stripe_membership_invoices(id,order_id,amount,period_start,period_end,verified,valid) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET verified=excluded.verified,valid=excluded.valid',

@@ -5,7 +5,7 @@ from request_security import bounded_body, token_equal
 import os,time,re,secrets,hmac,asyncio
 from urllib.parse import parse_qs
 import httpx
-from fastapi import Request
+from fastapi import Request, HTTPException
 from fastapi.responses import RedirectResponse
 from stripe_intake import verify_event,checkout_url
 
@@ -62,6 +62,24 @@ def session_check(o,s):
     ident(s.get('id'),'cs_test_')
     if s.get('livemode') is not False or s.get('mode')!='subscription' or s.get('client_reference_id')!=o['id'] or s.get('currency')!='usd' or s.get('amount_total')!=o['amount'] or (o['session_id'] and s['id']!=o['session_id']):raise ValueError('Checkout mismatch.')
 
+def bind_session(store,oid,s):
+    """Retain a verified test checkout ID even if cancellation raced creation."""
+    r=store.one('membership_order',oid)
+    if not r:raise ValueError('Membership order not found.')
+    session_check(r,s)
+    if store.execute('membership_bind',s['id'],oid,s['id']).rowcount!=1:
+        raise ValueError('Checkout mapping changed.')
+    return r
+
+
+def request_cancel(store,oid,actor):
+    """Idempotently fence any in-flight provider snapshot on first cancellation."""
+    r=store.one('membership_order',oid)
+    if not r or actor['role'] not in ('owner','client') or (actor['role']=='client' and r['user_id']!=actor['id']):
+        raise HTTPException(404,'Membership not found.')
+    store.execute('membership_cancel',oid)
+
+
 def create(a,oid,base,control_snapshot):
     with a.db() as c:
         if service_control.state(c)!=control_snapshot or service_control.paused(c):raise ValueError('Checkout availability changed.')
@@ -73,8 +91,7 @@ def create(a,oid,base,control_snapshot):
         s=api('POST','checkout/sessions',{'mode':'subscription','client_reference_id':oid,'payment_method_types[0]':'card','line_items[0][price_data][currency]':'usd','line_items[0][price_data][unit_amount]':str(o['amount']),'line_items[0][price_data][recurring][interval]':'month','line_items[0][price_data][product_data][name]':'Synthetic development membership','line_items[0][quantity]':'1','subscription_data[metadata][membership_order]':oid,'success_url':base+'/stripe-membership','cancel_url':base+'/stripe-membership','expires_at':str(o['expires'])},'membership-create-'+oid)
     session_check(o,s)
     with a.db(True) as c:
-        r=order(c,oid);session_check(r,s)
-        c.execute('UPDATE stripe_membership_orders SET session_id=? WHERE id=?',(s['id'],oid))
+        r=bind_session(BookingStore(c,'sqlite'),oid,s)
         if r['cancel_requested'] or service_control.state(c)!=control_snapshot:raise_after=True
         else:raise_after=False
     if raise_after:raise ValueError('Cancellation pending or checkout availability changed.')
@@ -199,8 +216,7 @@ def register(a):
                         oid=obj.get('client_reference_id');o=order(c,oid)
                         if not o:return {'received':True}
                         # Event is a routing hint only; retrieval is authoritative.
-                        session_check(o,obj)
-                        if not o['session_id']:c.execute('UPDATE stripe_membership_orders SET session_id=? WHERE id=?',(obj['id'],oid))
+                        bind_session(BookingStore(c,'sqlite'),oid,obj)
                     elif typ in ('invoice.paid','invoice.payment_failed','customer.subscription.updated','customer.subscription.deleted'):
                         sid=obj.get('id') if typ.startswith('customer.') else obj.get('subscription');r=c.execute('SELECT id FROM stripe_membership_orders WHERE subscription_id=?',(sid,)).fetchone();oid=r[0] if r else None
                     elif typ=='charge.refunded':
@@ -238,7 +254,7 @@ def register(a):
                     if service_control.paused(c):a.fail(503,'New checkout requests temporarily paused.')
                     control_snapshot=service_control.state(c)
                 if action=='retry' and (u['role']!='client' or r['cancel_requested'] or not onboarding.ready(c,uid) or not cp.consent(a,c,uid)):a.fail(403,'Checkout unavailable.')
-                if action=='cancel':c.execute('UPDATE stripe_membership_orders SET cancel_requested=1,renew=0,generation=generation+1 WHERE id=?',(oid,))
+                if action=='cancel':request_cancel(BookingStore(c,'sqlite'),oid,u)
             else:a.fail(404,'Unknown action.')
         try:
             if action=='portal':
