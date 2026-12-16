@@ -14,6 +14,7 @@ sys.path.insert(0,str(ROOT))
 from booking_store import book, postgres_transaction, transition, mark_cancelled_refunds, reserve_intake, finalize_paid_intake, book_demo_intake, complete_intake
 from availability import add_shared, remove_shared, Conflict
 from fastapi import HTTPException
+import onboarding as ob
 
 
 def main():
@@ -216,6 +217,38 @@ def main():
                     except HTTPException as exc:return exc.status_code
             with ThreadPoolExecutor(2) as pool:assert sorted(pool.map(attendance_race,('complete','cancel')))==[200,409]
             print('PostgreSQL availability withdrawal/booking and attendance/cancellation races passed.')
+            # The paid intake fixture is still booked. Approve and confirm its
+            # profile using the exact same functions as the local HTTP routes.
+            client=control.execute('SELECT id,role FROM users WHERE id=%s',(order['user_id'],)).fetchone()
+            values=dict(domain='routine',days=14,minutes=30,blocker='schedule',style='structured',cadence='weekly')
+            prefs=dict(tone='warm',detail='brief',format='example',accountability='gentle')
+            with connect() as c:
+                c.execute('SET search_path TO '+schema+', pg_catalog')
+                with postgres_transaction(c) as store:
+                    profile=store.one('profile_full',client['id'])
+                    end=datetime.fromisoformat(profile['ends'])
+                    aid=profile['appointment_id']
+                    complete_intake(store,client['id'],owner,True,now=end)
+                    ob.save_profile(store,client['id'],owner,'approve',values,prefs,True,now=end)
+                try:
+                    with postgres_transaction(c) as store:
+                        ob.confirm_profile(store,client['id'],client,'1',str(aid),True,end.date(),now=end)
+                        raise RuntimeError('profile rollback')
+                except RuntimeError as exc:
+                    if str(exc)!='profile rollback':raise
+            assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==0
+            assert control.execute('SELECT confirmed FROM companion_intakes WHERE user_id=%s',(client['id'],)).fetchone()['confirmed'] is None
+            barrier=Barrier(2)
+            def confirm(_):
+                with connect() as c:
+                    c.execute('SET search_path TO '+schema+', pg_catalog')
+                    barrier.wait(timeout=5)
+                    with postgres_transaction(c) as store:return ob.confirm_profile(store,client['id'],client,'1',str(aid),True,end.date(),now=end)
+            with ThreadPoolExecutor(2) as pool:ids=list(pool.map(confirm,(0,1)))
+            assert ids[0]==ids[1]
+            assert control.execute('SELECT count(*) AS n FROM companion_goals WHERE user_id=%s',(client['id'],)).fetchone()['n']==1
+            assert control.execute('SELECT count(*) AS n FROM companion_steps WHERE goal_id=%s',(ids[0],)).fetchone()['n']==6
+            print('PostgreSQL profile confirmation rollback and replay rehearsal passed.')
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')

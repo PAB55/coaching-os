@@ -17,18 +17,23 @@ BUDGETS=(15,30,60)
 BLOCKERS={'time':'Reduce the next work block to a smaller portion; move any unfinished portion to a later block.','clarity':'Read the completion criterion, then write a three-item checklist before starting.','resources':'List the missing materials or information and identify one source to obtain them.','schedule':'Pick a different available time block and reserve a buffer.','none':'Keep the next work block small and check it off only when the task is complete.'}
 
 def make_plan(c,uid,domain,days,minutes,today):
+    from booking_store import BookingStore
+    return make_plan_shared(BookingStore(c,'sqlite'),uid,domain,days,minutes,today)
+
+
+def make_plan_shared(store,uid,domain,days,minutes,today):
     if domain not in CATALOG or days not in WINDOWS or minutes not in BUDGETS:raise ValueError('Invalid planning choices.')
-    if c.execute('SELECT COUNT(*) FROM companion_goals WHERE user_id=?', (uid,)).fetchone()[0]>=10:raise ValueError('Limit of ten goals; delete one before creating another.')
+    if store.one('goal_count',uid)['n']>=10:raise ValueError('Limit of ten goals; delete one before creating another.')
     # Allocate task due dates according to estimated work, not arbitrary difficulty scoring.
     steps=CATALOG[domain][1]; total=sum(m for _,m in steps)
     if total>days*minutes:raise ValueError('This plan exceeds the available time. Choose more days or minutes per day.')
-    gid=c.execute('INSERT INTO companion_goals(user_id,domain,days,minutes,created,due,blocker) VALUES(?,?,?,?,?,?,?)',(uid,domain,days,minutes,today.isoformat(),(today+timedelta(days=days-1)).isoformat(),'none')).lastrowid
+    gid=store.insert_id('goal_insert',uid,domain,days,minutes,today.isoformat(),(today+timedelta(days=days-1)).isoformat(),'none')
     cumulative=0
     for i,(_,m) in enumerate(steps):
         cumulative+=m
         offset=max((cumulative+minutes-1)//minutes-1, (cumulative*days+total-1)//total-1)
         due=(today+timedelta(days=offset)).isoformat()
-        c.execute('INSERT INTO companion_steps(goal_id,ordinal,due,done) VALUES(?,?,?,0)',(gid,i,due))
+        store.execute('goal_step',gid,i,due)
     return gid
 
 def goals(c,uid):

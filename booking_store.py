@@ -6,6 +6,13 @@ from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 SQLITE = {
+    'profile_full': 'SELECT p.*,a.status AS appointment_status,s.starts,s.ends FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id JOIN slots s ON s.id=a.slot_id WHERE p.user_id=?',
+    'save_profile': 'UPDATE companion_intakes SET version=?,domain=?,days=?,minutes=?,blocker=?,style=?,cadence=?,approved=?,confirmed=NULL,revision=revision+1,tone=?,detail=?,format=?,accountability=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',
+    'confirm_profile': 'UPDATE companion_intakes SET confirmed=?,goal_id=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',
+    'goal_count': 'SELECT COUNT(*) AS n FROM companion_goals WHERE user_id=?',
+    'goal_insert': 'INSERT INTO companion_goals(user_id,domain,days,minutes,created,due,blocker) VALUES(?,?,?,?,?,?,?)',
+    'goal_step': 'INSERT INTO companion_steps(goal_id,ordinal,due,done) VALUES(?,?,?,0)',
+    'goal_blocker': 'UPDATE companion_goals SET blocker=? WHERE id=? AND user_id=?',
     'intake_profile': 'SELECT p.*,a.status AS appointment_status FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id WHERE p.user_id=?',
     'unresolved_intake': "SELECT 1 FROM stripe_intake_orders WHERE user_id=? AND status IN ('pending','refund_due')",
     'intake_order': 'SELECT * FROM stripe_intake_orders WHERE id=?',
@@ -47,6 +54,7 @@ SQLITE = {
 POSTGRES = {name: sql.replace('?', '%s') for name, sql in SQLITE.items()}
 POSTGRES['insert'] += ' RETURNING id'
 POSTGRES['intake_appointment'] += ' RETURNING id'
+POSTGRES['goal_insert'] += ' RETURNING id'
 
 class BookingStore:
     def __init__(self, connection, dialect):
