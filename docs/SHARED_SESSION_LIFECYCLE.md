@@ -7,3 +7,7 @@ A successful password/MFA login rotates only the browser's previous token in the
 The three added local regression tests cover hash storage, exact expiry, malformed token rejection, account-wide revocation, transaction rollback, login rotation and HTTP replay. PostgreSQL catalog execution, full regression and actual mobile HTTPS authentication remain unverified. No remote exposure, production unlock, real client records or live providers.
 
 Next: exercise the session service against disposable PostgreSQL, port MFA and account-wide security changes under the same writer contract, and separately design HTTPS origin/cookie and trusted-ingress policy before a hosted pilot.
+
+## MFA consumption follow-up
+
+TOTP and recovery verification now use the fixed database catalog. TOTP consumption compares the previously read enrollment and last-used step; a stale read cannot consume a code twice. Recovery deletion requires the same active enrollment. Isolated SQLite harness tests cover the RFC vector, replay, enrollment replacement, rollback and malformed inputs. The full HTTP suite and PostgreSQL execution remain required. MFA enrollment, secret vaulting, HTTPS and remote ingress are not completed by this change.
