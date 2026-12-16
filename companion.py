@@ -14,6 +14,7 @@ import onboarding
 import intelligence
 import conversation
 import personalization
+import planning_response
 import continuity
 import stripe_membership
 
@@ -265,6 +266,15 @@ def register(a):
                         elif goal['completed']<goal['total']:
                             step=next(x for x in goal['steps'] if not x['done'])
                             answer=f"{goal['title']}: {goal['completed']} of {goal['total']} milestones complete. Next: {step['title']}. Reserve {min(available,step['minutes'])} minutes today, based on your check-in. "+planner.BLOCKERS[checkin['blocker']]
+                    if g('synthetic_provider')!='yes' and requested in ('next','stuck'):
+                        prefs=personalization.effective(c,uid,intake)
+                        available=checkin['available'] if checkin else None
+                        blocker=planner.BLOCKERS[checkin['blocker'] if checkin else goal['blocker']]
+                        example=None
+                        if prefs['format'] in ('example','checklist','discussion'):
+                            example=personalization.local_answer(goal,'first_action',available,dict(prefs,tone='default',detail='default',accountability='default'))
+                        personalized=planning_response.next_reply(goal,requested,available,blocker,prefs,example)
+                        if personalized is not None:answer=personalized
                     if intake and intake['style']=='structured':answer='Step by step: '+answer
                     elif intake and intake['style']=='reflective':answer+=' Review whether this fits your available time.'
                     intelligence.remember(c,uid,goal,requested,now)
