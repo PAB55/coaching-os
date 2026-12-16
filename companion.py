@@ -218,7 +218,9 @@ def register(a):
                 if g('generate')=='yes':return render(req,c,u,'Experimental AI is unavailable or the daily provider budget has been reached. Try standard planning mode.')
                 # Narrow, explicitly requested decision support; no new free-text persistence.
                 if g('synthetic_provider')!='yes':
-                    import guidance, roadmap
+                    import guidance, roadmap, progress_insights
+                    if re.fullmatch(r'(?:compare my (?:recent )?check-ins|review my check-in history|what obstacles keep recurring|compare my last two weeks)[.!? ]*',msg.strip(),re.I):
+                        return render(req,c,u,progress_insights.reply(progress_insights.review(c,uid,datetime.datetime.now(a.TZ).date())),selected=goal['id'] if goal else None)
                     if re.fullmatch(r'(?:review my (?:roadmap|monthly plan)|monthly (?:goal |progress )?review|can we revise my plan)[.!? ]*',msg.strip(),re.I):
                         return render(req,c,u,roadmap.reply(c,uid,datetime.datetime.now(a.TZ).date()),selected=goal['id'] if goal else None)
                     if re.fullmatch(r'(?:what|which) (?:learning program|course|lesson) (?:should i (?:take|try|start|do|continue)|is next)(?: next)?[.!? ]*',msg.strip(),re.I):
