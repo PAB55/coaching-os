@@ -36,6 +36,18 @@ def summary(c, uid, day):
     return result
 
 
+def prior_for_goal(c, uid, day, rows):
+    """Prior 14 calendar days, same client and goal; exclude today to stabilize its suggestion."""
+    if not rows:
+        return {}
+    start = (day - timedelta(days=14)).isoformat()
+    ratings = c.execute('SELECT blocker,rating,COUNT(*) FROM companion_coaching_feedback WHERE user_id=? AND goal_id=? AND day>=? AND day<? GROUP BY blocker,rating ORDER BY blocker,rating', (uid,rows[0]['id'],start,day.isoformat())).fetchall()
+    result = {}
+    for blocker,rating,count in ratings:
+        result.setdefault(blocker,dict.fromkeys(RATINGS,0))[rating] = count
+    return result
+
+
 def reply(data):
     if not data:
         return 'No optional coaching feedback recorded in the last 14 days.'
