@@ -35,10 +35,13 @@ def test_feedback_http_validation_and_expiry(env):
     current=fields(c)
     assert dev(c,'coaching_feedback',**current,rating='not_tried').status_code==303
     assert fields(c)==current
-    assert dev(c,'coaching_feedback',**current,rating='helpful').status_code==303
+    assert dev(c,'coaching_feedback',**current,rating='helpful',tactic='alternative_v1').status_code==400
+    assert dev(c,'coaching_feedback',**current,rating='not_tried',tactic='primary_v1').status_code==400
+    assert dev(c,'coaching_feedback',**current,rating='helpful',tactic='primary_v1').status_code==303
     export=c.get('/portal/export').json()
     assert len(export['companion_coaching_feedback'])==1
     assert export['companion_coaching_feedback'][0]['rating']=='helpful'
+    assert export['companion_coaching_feedback'][0]['tactic']=='primary_v1'
     assert 'token' not in export['companion_coaching_feedback'][0]
     assert not other.get('/portal/export').json()['companion_coaching_feedback']
     uid=export['profile']['id']
