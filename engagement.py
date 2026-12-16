@@ -6,7 +6,7 @@ from urllib.parse import parse_qs
 from fastapi import Request
 import companion as cp
 import onboarding,planner,courses as course_builder
-import guidance, roadmap, progress_insights, adaptive_coaching, coaching_outcomes
+import guidance, roadmap, progress_insights, adaptive_coaching, coaching_outcomes, coaching_feedback
 import personalization
 import engagement_store as mutations
 from booking_store import BookingStore
@@ -42,6 +42,15 @@ def recommend(c,uid,day,minutes=None,blocker=None):
     available=min(g['minutes'],minutes) if minutes is not None else g['minutes']
     if available==0:return 'You have no time available today. Choose your next available work block; there is no requirement to catch up today.'
     return f"Priority: {g['title']} — {s['title']}. Reserve {min(available,s['minutes'])} minutes (estimated {s['minutes']} total; due {s['due']}). "+planner.BLOCKERS[blocker or g['blocker']]
+
+def adjustment_context(c,uid,day,strategy,checkin,comparison,history):
+    intake=onboarding.context(c,uid)
+    prefs=personalization.effective(c,uid,intake)
+    adjustment=adaptive_coaching.recommend(comparison,checkin,history,prefs)
+    binding=[intake['appointment_id'],intake['revision']] if intake else None
+    feedback=coaching_feedback.context(uid,day,comparison,checkin,strategy,adjustment,binding)
+    return adjustment,feedback
+
 
 def report(c,uid,day,window=7):
     start=(day-timedelta(days=window-1)).isoformat();end=day.isoformat()
@@ -97,8 +106,8 @@ def register(a):
             comparison=guidance.choices(c,uid,day,available,strategy)
             allocation=guidance.daily_plan(comparison,available)
             history=progress_insights.review(c,uid,day)
-            adjustment=adaptive_coaching.recommend(comparison,checkin,history,personalization.effective(c,uid,onboarding.context(c,uid)))
-            return a.page(req,c,'development.html',allowed=True,report=report(c,uid,day),monthly=report(c,uid,day,30),roadmaps=roadmap.overview(c,uid,day),windows=planner.WINDOWS,budgets=planner.BUDGETS,comparison=comparison,allocation=allocation,progress_review=progress_insights.reply(history),adaptive_adjustment=adjustment,outcome_review=coaching_outcomes.reply(coaching_outcomes.review(c,uid,day)),strategy=strategy,strategies=guidance.STRATEGIES,available=available,recommendations=guidance.learning(c,uid),status=STATUS,blockers=planner.BLOCKERS,pref=pref['cadence'] if pref else 'off',reminder_hour=pref['hour'] if pref else 9,reminder_weekday=pref['weekday'] if pref else 0,courses=[(k,v, bool(a.one(c,'SELECT 1 FROM companion_enrollments WHERE user_id=? AND course=?',uid,k)),{r[0] for r in a.allrows(c,'SELECT lesson FROM companion_course_progress WHERE user_id=? AND course=?',uid,k)}) for k,v in course_builder.catalog(c).items() if a.one(c,'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',k)])
+            adjustment,feedback=adjustment_context(c,uid,day,strategy,checkin,comparison,history)
+            return a.page(req,c,'development.html',allowed=True,report=report(c,uid,day),monthly=report(c,uid,day,30),roadmaps=roadmap.overview(c,uid,day),windows=planner.WINDOWS,budgets=planner.BUDGETS,comparison=comparison,allocation=allocation,progress_review=progress_insights.reply(history),adaptive_adjustment=adjustment,feedback=feedback,feedback_summary=coaching_feedback.reply(coaching_feedback.summary(c,uid,day)),outcome_review=coaching_outcomes.reply(coaching_outcomes.review(c,uid,day)),strategy=strategy,strategies=guidance.STRATEGIES,available=available,recommendations=guidance.learning(c,uid),status=STATUS,blockers=planner.BLOCKERS,pref=pref['cadence'] if pref else 'off',reminder_hour=pref['hour'] if pref else 9,reminder_weekday=pref['weekday'] if pref else 0,courses=[(k,v, bool(a.one(c,'SELECT 1 FROM companion_enrollments WHERE user_id=? AND course=?',uid,k)),{r[0] for r in a.allrows(c,'SELECT lesson FROM companion_course_progress WHERE user_id=? AND course=?',uid,k)}) for k,v in course_builder.catalog(c).items() if a.one(c,'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',k)])
     @a.app.get('/development/admin')
     def admin(req:Request):
         with a.db() as c:
@@ -125,6 +134,19 @@ def register(a):
                 available=a.integer(g('available'),0,120);worked=a.integer(g('worked'),0,240)
                 if g('status') not in STATUS or g('blocker') not in planner.BLOCKERS:a.fail(400,'Invalid check-in.')
                 mutations.checkin(store,uid,today(a),available,worked,g('status'),g('blocker'))
+            elif action=='coaching_feedback':
+                strategy=g('strategy')
+                if strategy not in guidance.STRATEGIES:a.fail(400,'Unknown comparison strategy.')
+                day=today(a)
+                checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,day.isoformat())
+                comparison=guidance.choices(c,uid,day,checkin['available'] if checkin else None,strategy)
+                _,feedback=adjustment_context(c,uid,day,strategy,checkin,comparison,progress_insights.review(c,uid,day))
+                try:coaching_feedback.save(c,uid,day,feedback,g('token'),g('rating'))
+                except ValueError as e:a.fail(400,str(e))
+                except RuntimeError as e:a.fail(409,str(e))
+                return a.redirect('/development?strategy='+strategy)
+            elif action=='feedback_delete':
+                c.execute('DELETE FROM companion_coaching_feedback WHERE user_id=?',(uid,))
             elif action=='review':
                 gid=a.integer(g('goal'));decision=g('decision')
                 if g('confirm')!='yes':a.fail(400,'Confirm your review choice.')
