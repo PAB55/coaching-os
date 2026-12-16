@@ -96,6 +96,8 @@ def register(a):
                     except ValueError as e:a.fail(409,str(e))
                     c.execute('UPDATE companion_goals SET blocker=? WHERE id=?',(p['blocker'],gid));c.execute('UPDATE companion_intakes SET confirmed=?,goal_id=? WHERE user_id=?',(int(time.time()),gid,uid))
             elif action in ('reset','revoke'):
+                import client_connector
+                client_connector.revoke(c,uid)
                 import stripe_membership
                 stripe_membership.revoke(c,uid)
                 import engagement

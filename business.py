@@ -117,7 +117,7 @@ def register(a):
                 if u:a.fail(409,'Sign out before redeeming an access code.')
                 digest=hashlib.sha256(g('code').strip().encode()).hexdigest();r=a.one(c,'SELECT * FROM access_tokens WHERE digest=? AND used=0 AND expires>?',digest,int(time.time()))
                 if not r or not 12<=len(g('password'))<=128:a.fail(400,'Invalid or expired code, or password length.')
-                c.execute('UPDATE access_tokens SET used=1 WHERE digest=?',(digest,));c.execute('UPDATE users SET password=? WHERE id=?',(a.password(g('password')),r['user_id']));c.execute('DELETE FROM sessions WHERE user_id=?',(r['user_id'],));a.audit(c,None,'access_code_redeemed',r['user_id']);return a.redirect('/login','Password set. Sign in.')
+                c.execute('UPDATE access_tokens SET used=1 WHERE digest=?',(digest,));c.execute('UPDATE users SET password=? WHERE id=?',(a.password(g('password')),r['user_id']));c.execute('DELETE FROM sessions WHERE user_id=?',(r['user_id'],));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(r['user_id'],));a.audit(c,None,'access_code_redeemed',r['user_id']);return a.redirect('/login','Password set. Sign in.')
             u=a.auth(c,req,'owner');target='/growth';id_=lambda:a.integer(g('id'))
             if action=='review_queue':
                 if g('confirm')!='yes':a.fail(400,'Confirm the internal task selection.')

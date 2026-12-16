@@ -2,7 +2,7 @@
 
 A private, synthetic-data application for an independent educational / nonclinical coaching venture. This is real source code, not a mockup or an implementation plan. It is **not authorized for public launch**, and no real services or payments are accepted. The name, prices and content are working defaults, not the founder's approved brand or legally reviewed offers.
 
-## Current V29 handoff
+## Current V30 handoff
 
 Start with [START_HERE.md](START_HERE.md) and paste [TURNKEY_PROMPT.md](TURNKEY_PROMPT.md) into Claude Code. The new owner launcher `python tools/turnkey.py setup --install` installs pinned direct dependencies in an isolated environment (with approval), verifies the product, and creates a private synthetic demo. `python tools/turnkey.py serve` starts it. See [V27 turnkey setup](docs/V27_TURNKEY.md) and [release acceptance](docs/RELEASE_ACCEPTANCE.md). V28 adds a generated PostgreSQL schema rehearsal, compatibility inventory and CI check plus expanded synthetic-address validation. The runtime remains SQLite; see [V28 database rehearsal](docs/V28_POSTGRES_REHEARSAL.md). V29 also shares the actual appointment booking logic with a PostgreSQL adapter rehearsal and adds concurrency/rollback tests; see [V29 migration](docs/V29_BOOKING_MIGRATION.md). Historical sections below describe earlier versions and developer workflows; they are not the default owner path.
 
@@ -151,3 +151,6 @@ Owner **Release readiness** now includes password-confirmed chat pause/resume wi
 ## V26 — Private staging runtime
 
 See [the private staging runbook](docs/V26_PRIVATE_STAGING.md) for explicit initialization, persistent restricted storage, automatic simulated background jobs, HTTP/worker health monitoring and an optional non-root Linux Docker Compose configuration. No public access or external provider mode is enabled.
+
+
+V30 adds a local read-only MCP connector rehearsal and a separate client-only `/companion` skill in `client-distribution/companion/`. The three owner skills remain unchanged. Read `docs/V30_CLIENT_CONNECTOR.md` (or `V30_CLIENT_CONNECTOR.md` from this docs directory). No actual Claude or ChatGPT account linking, public OAuth, production backend or host approval has been completed. Never expose the loopback demo publicly. Verify with `python -m pytest -q tests/test_v30.py` and `python smoke_local.py`.

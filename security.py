@@ -50,12 +50,12 @@ def register(a):
             elif action=='enable':
                 if not m or m['active'] or m['created']<int(time.time())-600 or not check(a,c,uid,f.get('code',''),False):return PlainTextResponse('Invalid or expired setup code.',401)
                 c.execute('UPDATE mfa SET active=1 WHERE user_id=?',(uid,));codes=[secrets.token_hex(12).upper() for _ in range(8)]
-                c.executemany('INSERT INTO mfa_recovery VALUES(?,?)',[(uid,hashlib.sha256(x.encode()).hexdigest()) for x in codes]);c.execute('DELETE FROM sessions WHERE user_id=? AND token!=?',(uid,hashlib.sha256(req.cookies['session'].encode()).hexdigest()));a.audit(c,u,'mfa_enabled',uid)
+                c.executemany('INSERT INTO mfa_recovery VALUES(?,?)',[(uid,hashlib.sha256(x.encode()).hexdigest()) for x in codes]);c.execute('DELETE FROM sessions WHERE user_id=? AND token!=?',(uid,hashlib.sha256(req.cookies['session'].encode()).hexdigest()));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));a.audit(c,u,'mfa_enabled',uid)
                 return a.page(req,c,'security.html',active=True,pending=False,codes=codes,recovery_count=8,session_count=1)
             elif action in ('disable','revoke'):
                 if m and m['active'] and not check(a,c,uid,f.get('code','')):return PlainTextResponse('Invalid second factor.',401)
                 if action=='disable':
                     c.execute('DELETE FROM mfa_recovery WHERE user_id=?',(uid,));c.execute('DELETE FROM mfa WHERE user_id=?',(uid,))
-                c.execute('DELETE FROM sessions WHERE user_id=?',(uid,));a.audit(c,u,'security_'+action,uid);r=a.redirect('/login');r.delete_cookie('session');return r
+                c.execute('DELETE FROM sessions WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));a.audit(c,u,'security_'+action,uid);r=a.redirect('/login');r.delete_cookie('session');return r
             else:a.fail(404,'Unknown action.')
             a.audit(c,u,'mfa_setup_started',uid);return a.redirect('/security')

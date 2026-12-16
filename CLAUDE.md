@@ -1,4 +1,4 @@
-# Coaching OS — Claude Code project instructions (V29)
+# Coaching OS — Claude Code project instructions (V30)
 
 Continue the existing FastAPI/SQLite application. **Never replace it with a scaffold.** It is an implemented loopback-only, synthetic-data product; not a commercial release. The founder has a PsyD but no psychologist license. Her business must not depend on obtaining a license. Do not imply licensure, provide clinical services, collect health information, or guarantee liability protection. New York legal review of scope, credential wording, marketing, questionnaire, AI disclosures, crisis protocol, agreements, privacy and insurance is required before launch.
 
@@ -39,3 +39,6 @@ Implement working code and additive migrations, add negative and positive regres
 
 ## V23 GitHub and growth
 Read `docs/GITHUB_HANDOFF.md` for private repository import and branch/PR workflow. Never commit databases, private data or credentials. Run `python tools/repo_audit.py` after staging; it is a limited heuristic, not a privacy or security certification. Growth aging and recent inquiry cohorts use recorded events, not causal attribution or reconstructed history. No automatic outreach.
+
+
+V30 adds a local read-only MCP connector rehearsal and a separate client-only `/companion` skill in `client-distribution/companion/`. The three owner skills remain unchanged. Read `docs/V30_CLIENT_CONNECTOR.md` (or `V30_CLIENT_CONNECTOR.md` from this docs directory). No actual Claude or ChatGPT account linking, public OAuth, production backend or host approval has been completed. Never expose the loopback demo publicly. Verify with `python -m pytest -q tests/test_v30.py` and `python smoke_local.py`.

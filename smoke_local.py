@@ -105,6 +105,17 @@ def customer_journey(base, creds, database):
         form(client,'/companion/subscribe','/companion',confirm='yes')
         reply=form(client,'/companion/chat','/companion',200,message='What should I do today?')
         assert 'Choose a target role' in reply.text
+        # V30: exercise actual MCP loopback and stdio transport using a disposable secret.
+        issued=form(client,'/connectors/issue','/connectors',200,platform='claude',agree='yes',password='synthetic-demo-password-24')
+        connector_token=re.search(r'cos_demo_[A-Za-z0-9_-]{43}',issued.text).group()
+        with tempfile.TemporaryDirectory(prefix='coach-mcp-') as d:
+            token_path=Path(d)/'token';token_path.write_text(connector_token);token_path.chmod(0o600)
+            import json
+            messages=[{'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-11-25','capabilities':{},'clientInfo':{'name':'smoke','version':'1'}}},{'jsonrpc':'2.0','method':'notifications/initialized'},{'jsonrpc':'2.0','id':2,'method':'tools/list'},{'jsonrpc':'2.0','id':3,'method':'tools/call','params':{'name':'get_my_plan','arguments':{}}}]
+            bridge=subprocess.run([sys.executable,'tools/companion_stdio.py','--port',base.rsplit(':',1)[1],'--token-file',str(token_path)],cwd=ROOT,input=''.join(json.dumps(m)+'\n' for m in messages),capture_output=True,text=True,timeout=15,check=True)
+            outputs=[json.loads(l) for l in bridge.stdout.splitlines()]
+            assert [r['id'] for r in outputs]==[1,2,3] and outputs[-1]['result']['structuredContent']['goals']
+        print('PASS: actual loopback MCP and stdio bridge, initialized, tool discovery and private plan retrieval.')
         # V25: real HTTP owner emergency pause and recovery, with no external requests.
         def change_chat(target):
             html=owner.get('/readiness').text

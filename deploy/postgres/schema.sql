@@ -148,6 +148,12 @@ CREATE TABLE stripe_trials(id TEXT PRIMARY KEY,user_id BIGINT NOT NULL REFERENCE
 
 CREATE TABLE subscription_cycles(subscription_id BIGINT NOT NULL REFERENCES subscriptions(id),cycle BIGINT NOT NULL,purchase_id BIGINT NOT NULL UNIQUE REFERENCES purchases(id),PRIMARY KEY(subscription_id,cycle));
 
+CREATE TABLE companion_connector_tokens(
+ user_id BIGINT NOT NULL REFERENCES users(id), platform TEXT NOT NULL CHECK(platform IN ('claude','chatgpt')),
+ digest TEXT NOT NULL UNIQUE, expires BIGINT NOT NULL, appointment_id BIGINT NOT NULL REFERENCES appointments(id),
+ revision BIGINT NOT NULL, service_revision TEXT NOT NULL, PRIMARY KEY(user_id,platform)
+);
+
 CREATE TABLE companion_intake_payments(
  appointment_id BIGINT PRIMARY KEY REFERENCES appointments(id), user_id BIGINT NOT NULL REFERENCES users(id), amount BIGINT NOT NULL CHECK(amount>0), created BIGINT NOT NULL, refunded BIGINT, CHECK(refunded IS NULL OR refunded>=created)
 );

@@ -1,4 +1,4 @@
-# Release acceptance — V29
+# Release acceptance — V30
 
 The application is a verified **local synthetic** product. It is not a commercially finished SaaS. Production mode is intentionally disabled, not a configuration toggle to work around. The founder does not have a psychologist license; her business model cannot rely on acquiring one. A human session before access remains mandatory and must stay within independently reviewed nonclinical scope.
 
@@ -34,3 +34,6 @@ V27 adds a local setup orchestrator and owner prompt. Its redacted status receip
 V28 adds a PostgreSQL schema rehearsal and CI test configuration, not a runtime backend. Actual PostgreSQL execution and application transaction/concurrency migration remain open. The expanded synthetic address validation reduces accidental mixing of real contact records but is not a sensitive-data detector or privacy certification. See `V28_POSTGRES_REHEARSAL.md`.
 
 V29 shares actual appointment booking code with a PostgreSQL rehearsal and adds competing-writer tests. The app remains SQLite-only; cross-operation PostgreSQL concurrency, full backend migration and actual PostgreSQL CI evidence remain required. See `V29_BOOKING_MIGRATION.md`.
+
+
+V30 adds a local read-only MCP connector rehearsal and a separate client-only `/companion` skill in `client-distribution/companion/`. The three owner skills remain unchanged. Read `docs/V30_CLIENT_CONNECTOR.md` (or `V30_CLIENT_CONNECTOR.md` from this docs directory). No actual Claude or ChatGPT account linking, public OAuth, production backend or host approval has been completed. Never expose the loopback demo publicly. Verify with `python -m pytest -q tests/test_v30.py` and `python smoke_local.py`.

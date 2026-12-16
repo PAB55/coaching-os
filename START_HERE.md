@@ -1,4 +1,4 @@
-# Start here — Coaching OS V29
+# Start here — Coaching OS V30
 
 **Give Claude Code the prompt in [`TURNKEY_PROMPT.md`](TURNKEY_PROMPT.md).** It guides setup and operation of the existing application. This is a private synthetic product, not a commercially authorized service. No provider accounts are required for the local setup. Do not enter real customer information.
 
@@ -42,7 +42,7 @@ Open this same directory in Claude Code. Ask it to read `CLAUDE.md` and `docs/RE
 The private destination is `https://github.com/PAB55/coaching-os`. If it is still empty, either import the accompanying Git bundle (instructions below) or use `docs/GITHUB_HANDOFF.md`. Do not use both as separate unrelated histories. Never force-push. If the remote has acquired any commits, stop and reconcile via a normal branch/PR.
 
 ```sh
-git clone -b main Coaching_OS_V29_Source.bundle coaching-os
+git clone -b main Coaching_OS_V30_Source.bundle coaching-os
 ```
 
 Use the bundle from the directory where it was downloaded; the ZIP is a separate alternative. After cloning, enter `coaching-os`, inspect the files, then run:
@@ -65,3 +65,6 @@ Use `docs/V26_PRIVATE_STAGING.md` for the persistent service and optional Docker
 V28 includes a PostgreSQL schema rehearsal, schema-drift check and compatibility inventory. The existing product still uses SQLite. Claude should review [the migration runbook](docs/V28_POSTGRES_REHEARSAL.md) before any authorized infrastructure change. You do not need PostgreSQL to explore the local product.
 
 V29 additionally shares the booking service with a PostgreSQL rehearsal. See [V29 booking migration](docs/V29_BOOKING_MIGRATION.md). The local owner workflow is unchanged.
+
+
+V30 adds a local read-only MCP connector rehearsal and a separate client-only `/companion` skill in `client-distribution/companion/`. The three owner skills remain unchanged. Read `docs/V30_CLIENT_CONNECTOR.md` (or `V30_CLIENT_CONNECTOR.md` from this docs directory). No actual Claude or ChatGPT account linking, public OAuth, production backend or host approval has been completed. Never expose the loopback demo publicly. Verify with `python -m pytest -q tests/test_v30.py` and `python smoke_local.py`.

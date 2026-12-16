@@ -77,6 +77,8 @@ def init(seed=False):
         import media_library
         c.executescript(media_library.SCHEMA)
         c.executescript(operations.SCHEMA)
+        import client_connector
+        c.executescript(client_connector.SCHEMA)
         if not any(r[1]=='cancel_requested' for r in c.execute('PRAGMA table_info(stripe_intake_orders)')):c.execute('ALTER TABLE stripe_intake_orders ADD COLUMN cancel_requested INTEGER NOT NULL DEFAULT 0')
     creds={}
     with db(True) as c:
@@ -322,7 +324,7 @@ async def mutate(req:Request,action:str):
             c.execute('INSERT INTO privacy(user_id,kind) VALUES(?,?)',(uid,g('kind')))
         elif action=='password':
             if not verify(g('current'),u['password']) or not 12<=len(g('new'))<=128:fail(400,'Current password or new password invalid.')
-            c.execute('UPDATE users SET password=? WHERE id=?',(password(g('new')),uid));c.execute('DELETE FROM sessions WHERE user_id=?',(uid,));r=redirect('/login');r.delete_cookie('session');return r
+            c.execute('UPDATE users SET password=? WHERE id=?',(password(g('new')),uid));c.execute('DELETE FROM sessions WHERE user_id=?',(uid,));c.execute('DELETE FROM companion_connector_tokens WHERE user_id=?',(uid,));r=redirect('/login');r.delete_cookie('session');return r
         elif action=='stage':
             if g('stage') not in STAGES:fail(400,'Invalid stage.')
             c.execute('UPDATE leads SET stage=? WHERE id=?',(g('stage'),getrow(c,'leads',id_())['id']))
@@ -424,6 +426,8 @@ media_library.register(__import__('sys').modules[__name__])
 
 import operations
 operations.register(__import__('sys').modules[__name__])
+import client_connector
+client_connector.register(__import__('sys').modules[__name__])
 
 @app.get('/worker.js')
 def worker_script():

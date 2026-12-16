@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 ALLOWED={'.py','.sql','.md','.html','.css','.js','.json','.txt','.yml','.yaml','.png','.svg','.webmanifest'}
 BLOCKED_PARTS={'.git','.venv','venv','data','__pycache__','.pytest_cache','node_modules','backups','secrets','exports','settings.local.json','demo-credentials.json','runtime.lock','.coaching-turnkey'}
 PATTERNS=[
+    re.compile(rb'cos_demo_[A-Za-z0-9_-]{43}'),
     re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----'),
     re.compile(rb'(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}'),
     re.compile(rb'gh[pousr]_[A-Za-z0-9]{30,}'),

@@ -81,6 +81,7 @@ def verify_or_restore(path,passphrase,target=None):
         counts={t:c.execute(f'SELECT count(*) FROM {t}').fetchone()[0] for t in ('users','appointments','course_media')}
         if target is not None:
             for table in ('sessions','access_tokens','checkouts','rate_limits'):c.execute(f'DELETE FROM {table}')
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='companion_connector_tokens'").fetchone():c.execute('DELETE FROM companion_connector_tokens')
             c.execute("INSERT INTO settings VALUES('restored_offline','1') ON CONFLICT(key) DO UPDATE SET value='1'")
             c.execute("UPDATE settings SET value=? WHERE key='webhook_key'",(secrets.token_hex(32),))
             c.execute("UPDATE companion_memory SET nonce=?",(secrets.token_hex(32),))

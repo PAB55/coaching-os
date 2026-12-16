@@ -343,6 +343,8 @@ def register(a):
                 intelligence.forget(c,uid)
                 c.execute('DELETE FROM companion_turns WHERE user_id=?',(uid,))
             elif action=='withdraw':
+                import client_connector
+                client_connector.revoke(c,uid)
                 stripe_membership.revoke(c,uid)
                 c.execute("UPDATE stripe_intake_orders SET cancel_requested=1 WHERE user_id=? AND status='pending'",(uid,))
                 import engagement
