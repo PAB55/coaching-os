@@ -11,3 +11,7 @@ Next: exercise the session service against disposable PostgreSQL, port MFA and a
 ## MFA consumption follow-up
 
 TOTP and recovery verification now use the fixed database catalog. TOTP consumption compares the previously read enrollment and last-used step; a stale read cannot consume a code twice. Recovery deletion requires the same active enrollment. Isolated SQLite harness tests cover the RFC vector, replay, enrollment replacement, rollback and malformed inputs. The full HTTP suite and PostgreSQL execution remain required. MFA enrollment, secret vaulting, HTTPS and remote ingress are not completed by this change.
+
+## PostgreSQL authentication rehearsal
+
+The disposable database rehearsal now invokes the shared session and MFA code with actual PostgreSQL transactions. It verifies token rotation, independent devices, expiration, hash-only persistence, rollback, competing TOTP login attempts, recovery-code rollback and competing consumption, and account-wide revocation. This is synthetic test coverage only. The tests have not been executed on PostgreSQL; CI startup failure persists. No changes to production ingress, cookie policy or MFA enrollment are implied.
