@@ -34,10 +34,15 @@ def save(c, uid, day, current, token, rating, tactic='unspecified'):
         raise RuntimeError('Recommendation changed. Reload before submitting feedback.')
     if tactic not in current['offered'] or (rating=='not_tried' and tactic!='unspecified'):
         raise ValueError('Choose an offered approach, or leave the approach unspecified.')
-    c.execute('''INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token,tactic)
-        VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET
+    # Bind goal ownership in the write itself, even if an internal caller supplies
+    # a self-consistent but incorrectly scoped recommendation context.
+    result = c.execute('''INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token,tactic)
+        SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM companion_goals WHERE id=? AND user_id=?)
+        ON CONFLICT(user_id,day) DO UPDATE SET
         goal_id=excluded.goal_id,blocker=excluded.blocker,rating=excluded.rating,token=excluded.token,tactic=excluded.tactic''',
-        (uid,day.isoformat(),current['goal_id'],current['blocker'],rating,token,tactic))
+        (uid,day.isoformat(),current['goal_id'],current['blocker'],rating,token,tactic,current['goal_id'],uid))
+    if result.rowcount != 1:
+        raise RuntimeError('Recommendation changed. Reload before submitting feedback.')
 
 
 def summary(c, uid, day):

@@ -12,8 +12,8 @@ DAY = date(2026, 12, 16)
 def db():
     c = sqlite3.connect(':memory:')
     c.executescript('''PRAGMA foreign_keys=ON;
-        CREATE TABLE companion_goals(id INTEGER PRIMARY KEY);
-        INSERT INTO companion_goals VALUES(10),(20);
+        CREATE TABLE companion_goals(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL);
+        INSERT INTO companion_goals VALUES(10,1),(20,2);
         CREATE TABLE companion_checkins(user_id INTEGER,day TEXT,PRIMARY KEY(user_id,day));
         CREATE TABLE companion_coaching_feedback(user_id INTEGER NOT NULL,day TEXT NOT NULL,goal_id INTEGER NOT NULL REFERENCES companion_goals(id) ON DELETE CASCADE,blocker TEXT NOT NULL CHECK(blocker IN ('time','clarity','resources','schedule','none')),rating TEXT NOT NULL CHECK(rating IN ('not_tried','helpful','not_helpful')),token TEXT NOT NULL,PRIMARY KEY(user_id,day),FOREIGN KEY(user_id,day) REFERENCES companion_checkins(user_id,day) ON DELETE CASCADE);''')
     for uid in (1,2):

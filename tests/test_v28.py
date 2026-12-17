@@ -51,7 +51,8 @@ def test_rehearsal_environment_and_compatibility_audit(monkeypatch,tmp_path):
     assert not set(('STRIPE_TEST_SECRET_KEY','COMPANION_OPENAI_API_KEY','OPENAI_API_KEY','RESEND_TEST_KEY','PYTHONPATH'))&e.keys()
     report=p.compatibility()
     assert all(report[k] for k in p.PATTERNS)
-    assert any(v.startswith('app.py:') for v in report['write_serialization'])
+    # The shared SQLite runtime owns write serialization.
+    assert any(v.startswith('database_runtime.py:') for v in report['write_serialization'])
     assert all('synthetic-placeholder' not in v for values in report.values() for v in values)
     sql=(ROOT/'deploy/postgres/rehearsal.sql').read_text()
     assert 'BEGIN;' in sql and 'ROLLBACK;' in sql and '\\ir schema.sql' in sql

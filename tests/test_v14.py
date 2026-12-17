@@ -119,7 +119,7 @@ def test_voice_controls_are_gated(env):
     import companion
     assert cp(c,'consent',adult='yes',agree='yes',version=companion.VERSION).status_code==303
     assert cp(c,'subscribe',confirm='yes').status_code==303
-    page=c.get('/companion');assert 'id="voice-dictate" disabled' in page.text and 'review text before sending' in page.text
+    page=c.get('/companion');assert 'id="voice-dictate" disabled' in page.text and 'does not record audio or automatically send a transcript' in page.text and 'review and edit your draft before sending' in page.text
     assert c.get('/static/voice.js').status_code==200
 
 def test_media_upload_release_and_access(env):
