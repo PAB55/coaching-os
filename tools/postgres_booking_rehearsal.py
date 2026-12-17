@@ -37,6 +37,8 @@ def main():
             control.execute((ROOT/'deploy/postgres/schema.sql').read_text())
             from postgres_auth_rehearsal import rehearse_auth
             rehearse_auth(control, connect, schema)
+            from postgres_feedback_rehearsal import rehearse_feedback
+            rehearse_feedback(control, connect, schema)
             u=control.execute("INSERT INTO users(email,name,password,role) VALUES('client@example.test','Fixture','not-a-login','client') RETURNING id,email").fetchone()
             control.execute("INSERT INTO agreements VALUES(1,'fixture','fixture')")
             control.execute('INSERT INTO acceptances(user_id,version) VALUES(%s,1)',(u['id'],))
@@ -382,6 +384,12 @@ def main():
             retained=control.execute('SELECT * FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchall()
             assert retained==[invoice_before]
             print('PostgreSQL consent withdrawal rollback, intake payment race and membership reconciliation race rehearsal passed.')
+            from postgres_export_rehearsal import rehearse_export
+            rehearse_export(control, connect, schema)
+            from postgres_connector_rehearsal import rehearse_connector
+            rehearse_connector(control, connect, schema)
+            from postgres_development_rehearsal import rehearse_development
+            rehearse_development(control, connect, schema)
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')

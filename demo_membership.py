@@ -1,6 +1,7 @@
 """Shared simulated membership mutations; caller owns the writer transaction."""
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from companion_access import profile_ready
 
 PRICE = 2900
 PERIOD = 30 * 86400
@@ -11,10 +12,8 @@ def start(store, uid, now, profile_version, consent_version, expected_cycle=None
     if store.one('membership_owned', uid):
         raise HTTPException(409, 'Use Stripe test billing.')
     user = store.one('demo_client', uid)
-    profile = store.one('profile_full', uid)
-    if (not user or not profile or profile['appointment_status'] != 'completed'
-            or profile['version'] != profile_version or not profile['approved']
-            or not profile['confirmed'] or profile['ends'] > datetime.fromtimestamp(now, timezone.utc).isoformat()
+    profile = store.one('profile_owned', uid)
+    if (not user or not profile_ready(profile,profile_version,datetime.fromtimestamp(now,timezone.utc))
             or not store.one('membership_consent', uid, consent_version)):
         raise HTTPException(403, 'Confirmed onboarding and billing consent required.')
     current = store.one('demo_membership', uid)

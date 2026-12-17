@@ -18,6 +18,7 @@ import planning_response
 import continuity
 import stripe_membership
 import demo_membership
+import companion_access
 import goal_progress
 import memory_store
 from booking_store import BookingStore
@@ -76,10 +77,9 @@ def migrate(a,c):
 def active(m,now):return bool(m and m['period_end']>now)
 def day(now):return datetime.datetime.fromtimestamp(now,datetime.timezone.utc).date().isoformat()
 def aggregate(c,now,category):c.execute('INSERT INTO companion_safety VALUES(?,?,1) ON CONFLICT(day,category) DO UPDATE SET count=count+1',(day(now),category))
-def consent(a,c,uid):return bool(a.one(c,'SELECT 1 FROM companion_consents WHERE user_id=? AND version=?',uid,VERSION))
+def consent(a,c,uid):return bool(BookingStore(c,'sqlite').one('membership_consent',uid,VERSION))
 def membership(a,c,uid):
-    if stripe_membership.managed(c,uid):return stripe_membership.entitlement(c,uid)
-    return a.one(c,'SELECT * FROM companion_memberships WHERE user_id=?',uid)
+    return companion_access.membership(BookingStore(c,'sqlite'),uid,int(time.time()),*companion_access.billing_configuration())
 def start(a,c,uid,now,expected_cycle=None):
     if stripe_membership.managed(c,uid):return False
     return demo_membership.start(BookingStore(c,'sqlite'),uid,now,onboarding.VERSION,VERSION,expected_cycle)

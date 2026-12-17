@@ -18,10 +18,10 @@ def current(uid=1, day=TODAY, available=15, goal=10, strategy='deadline',
 def db():
     c = sqlite3.connect(':memory:')
     c.executescript('''PRAGMA foreign_keys=ON;
-        CREATE TABLE companion_goals(id INTEGER PRIMARY KEY);
+        CREATE TABLE companion_goals(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL);
         CREATE TABLE companion_checkins(user_id INTEGER,day TEXT,PRIMARY KEY(user_id,day));
         CREATE TABLE companion_coaching_feedback(user_id INTEGER NOT NULL,day TEXT NOT NULL,goal_id INTEGER NOT NULL REFERENCES companion_goals(id) ON DELETE CASCADE,blocker TEXT NOT NULL CHECK(blocker IN ('time','clarity','resources','schedule','none')),rating TEXT NOT NULL CHECK(rating IN ('not_tried','helpful','not_helpful')),token TEXT NOT NULL, tactic TEXT NOT NULL DEFAULT 'unspecified' CHECK(tactic IN ('unspecified','primary_v1','alternative_v1')),PRIMARY KEY(user_id,day),FOREIGN KEY(user_id,day) REFERENCES companion_checkins(user_id,day) ON DELETE CASCADE);
-        INSERT INTO companion_goals VALUES(10),(20);''')
+        INSERT INTO companion_goals VALUES(10,1),(20,2);''')
     for uid in (1,2):
         for offset in (-14,-13,0,1):
             c.execute('INSERT INTO companion_checkins VALUES(?,?)',(uid,(TODAY+timedelta(days=offset)).isoformat()))

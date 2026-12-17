@@ -11,16 +11,21 @@ ADJUSTMENTS = {
 
 
 def review(c, uid, day):
+    from booking_store import BookingStore
+    return review_shared(BookingStore(c, 'sqlite'), uid, day)
+
+
+def review_shared(store, uid, day):
     """Compare two nonoverlapping seven-day periods; absent days stay unknown."""
     start = (day - timedelta(days=13)).isoformat()
     split = (day - timedelta(days=6)).isoformat()
     end = day.isoformat()
-    rows = c.execute('SELECT day,worked,blocker FROM companion_checkins WHERE user_id=? AND day BETWEEN ? AND ? ORDER BY day', (uid,start,end)).fetchall()
-    recent = [r for r in rows if r[0] >= split]
-    prior = [r for r in rows if r[0] < split]
+    rows = store.rows('checkin_insights', uid, start, end)
+    recent = [r for r in rows if r['day'] >= split]
+    prior = [r for r in rows if r['day'] < split]
     def stats(items):
-        return {'days':len(items),'minutes':sum(r[1] for r in items)}
-    counts = Counter(r[2] for r in recent if r[2] in ADJUSTMENTS)
+        return {'days':len(items),'minutes':sum(r['worked'] for r in items)}
+    counts = Counter(r['blocker'] for r in recent if r['blocker'] in ADJUSTMENTS)
     recurring = [{'blocker':k,'days':n,'adjustment':ADJUSTMENTS[k]} for k,n in sorted(counts.items(),key=lambda x:(-x[1],x[0])) if n>=2]
     current, previous = stats(recent), stats(prior)
     return {'recent':current,'prior':previous,'recurring':recurring,'comparable':current['days']==previous['days']==7}

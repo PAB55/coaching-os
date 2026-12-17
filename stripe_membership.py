@@ -1,6 +1,7 @@
 """Synthetic-only Stripe Billing. Invoice-backed short-lived entitlement, separate ledger."""
 import service_control
 from booking_store import BookingStore
+import companion_access
 from request_security import bounded_body, token_equal
 import os,time,re,secrets,hmac,asyncio
 from urllib.parse import parse_qs
@@ -48,8 +49,8 @@ def entitlement_shared(store,uid,now):
     from datetime import datetime,timezone
     r=store.one('membership_owned',uid)
     if not r or r['revoked'] or r['status']!='active' or not 0<r['verified']<=now<r['verified']+FRESH or r['period_end']<=now:return None
-    p=store.one('profile_full',uid)
-    if not p or p['appointment_status']!='completed' or p['version']!=onboarding.VERSION or not p['approved'] or not p['confirmed'] or p['ends']>datetime.fromtimestamp(now,timezone.utc).isoformat():return None
+    p=store.one('profile_owned',uid)
+    if not companion_access.profile_ready(p,onboarding.VERSION,datetime.fromtimestamp(now,timezone.utc)):return None
     if p['appointment_id']!=r['appointment_id'] or p['revision']!=r['revision']:return None
     if not store.one('membership_consent',uid,companion.VERSION):return None
     if not store.one('membership_paid_evidence',r['id'],r['amount'],r['period_end'],r['verified'],now,now):return None
@@ -80,8 +81,8 @@ def reserve_checkout(store,actor,oid,confirmed,amount,now=None):
     now=int(time.time()) if now is None else now
     if actor['role']!='client' or actor['region']!='NY' or confirmed is not True or amount!=str(PRICE):
         raise HTTPException(403,'Confirmed onboarding and billing consent required.')
-    uid=actor['id'];p=store.one('profile_full',uid)
-    if not p or p['appointment_status']!='completed' or p['version']!=onboarding.VERSION or not p['approved'] or not p['confirmed'] or p['ends']>datetime.fromtimestamp(now,timezone.utc).isoformat() or not store.one('membership_consent',uid,companion.VERSION):
+    uid=actor['id'];p=store.one('profile_owned',uid)
+    if not companion_access.profile_ready(p,onboarding.VERSION,datetime.fromtimestamp(now,timezone.utc)) or not store.one('membership_consent',uid,companion.VERSION):
         raise HTTPException(403,'Confirmed onboarding and billing consent required.')
     if store.one('membership_open',uid):raise HTTPException(409,'Existing subscription or pending checkout.')
     store.execute('membership_reserve',oid,uid,PRICE,now,now+3600,p['appointment_id'],p['revision'])

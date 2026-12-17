@@ -3,7 +3,8 @@ from datetime import date, timedelta
 import hashlib
 import json
 import planner
-import continuity
+import memory_store
+from booking_store import BookingStore
 
 SCHEMA = '''CREATE TABLE IF NOT EXISTS companion_goal_reviews(
  goal_id INTEGER PRIMARY KEY REFERENCES companion_goals(id) ON DELETE CASCADE,
@@ -15,7 +16,10 @@ SCHEMA = '''CREATE TABLE IF NOT EXISTS companion_goal_reviews(
 
 
 def record(c, uid, gid):
-    return c.execute('SELECT * FROM companion_goal_reviews WHERE user_id=? AND goal_id=?', (uid,gid)).fetchone()
+    return record_shared(BookingStore(c,'sqlite'),uid,gid)
+
+def record_shared(store,uid,gid):
+    return store.one('roadmap_record',uid,gid)
 
 
 def version(goal, last, day):
@@ -25,9 +29,12 @@ def version(goal, last, day):
 
 
 def overview(c, uid, day):
+    return overview_shared(BookingStore(c,'sqlite'),uid,day)
+
+def overview_shared(store,uid,day):
     out=[]
-    for g in planner.goals(c,uid):
-        last=record(c,uid,g['id']); anchor=date.fromisoformat(last['reviewed'] if last else g['created'])
+    for g in planner.goals_shared(store,uid):
+        last=record_shared(store,uid,g['id']); anchor=date.fromisoformat(last['reviewed'] if last else g['created'])
         pending=[s for s in g['steps'] if not s['done']]
         due=anchor+timedelta(days=30)
         remaining=sum(s['minutes'] for s in pending)
@@ -36,9 +43,12 @@ def overview(c, uid, day):
 
 
 def apply(c,uid,gid,day,token,decision,days=None,minutes=None,blocker=None):
-    g=planner.lookup(c,uid,gid)
+    return apply_shared(BookingStore(c,'sqlite'),uid,gid,day,token,decision,days,minutes,blocker)
+
+def apply_shared(store,uid,gid,day,token,decision,days=None,minutes=None,blocker=None):
+    g=planner.lookup_shared(store,uid,gid)
     if not g:raise LookupError('Goal not found.')
-    last=record(c,uid,gid)
+    last=record_shared(store,uid,gid)
     if version(g,last,day)!=token:raise RuntimeError('Goal or review date changed. Reload and review again.')
     if decision not in ('keep','replan'):raise ValueError('Choose keep or replan.')
     pending=[s for s in g['steps'] if not s['done']]
@@ -51,12 +61,13 @@ def apply(c,uid,gid,day,token,decision,days=None,minutes=None,blocker=None):
         for s in pending:
             cumulative+=s['minutes']
             offset=max((cumulative+minutes-1)//minutes-1,(cumulative*days+total-1)//total-1)
-            c.execute('UPDATE companion_steps SET due=? WHERE goal_id=? AND ordinal=? AND done=0',((day+timedelta(days=offset)).isoformat(),gid,s['ordinal']))
-        c.execute('UPDATE companion_goals SET days=?,minutes=?,due=?,blocker=? WHERE id=? AND user_id=?',(days,minutes,(day+timedelta(days=days-1)).isoformat(),blocker,gid,uid))
-    c.execute('''INSERT INTO companion_goal_reviews(goal_id,user_id,reviewed,revision,decision,completed,remaining_minutes) VALUES(?,?,?,?,?,?,?)
-        ON CONFLICT(goal_id) DO UPDATE SET reviewed=excluded.reviewed,revision=excluded.revision,decision=excluded.decision,completed=excluded.completed,remaining_minutes=excluded.remaining_minutes''', (gid,uid,day.isoformat(),last['revision']+1 if last else 1,decision,g['completed'],total))
+            if store.execute('roadmap_step',(day+timedelta(days=offset)).isoformat(),gid,s['ordinal'],uid).rowcount!=1:raise RuntimeError('Goal changed. Reload and review again.')
+        if store.execute('roadmap_goal',days,minutes,(day+timedelta(days=days-1)).isoformat(),blocker,gid,uid).rowcount!=1:raise RuntimeError('Goal changed. Reload and review again.')
+    revision=last['revision'] if last else 0
+    if store.execute('roadmap_save',gid,uid,day.isoformat(),revision+1,decision,g['completed'],total,revision).rowcount!=1:
+        raise RuntimeError('Review ownership or revision changed. Reload and review again.')
     # Reject outstanding model replies and previously issued conversation tokens.
-    continuity.invalidate(c,uid)
+    memory_store.rotate(store,uid)
 
 
 def reply(c,uid,day):

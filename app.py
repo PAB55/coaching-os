@@ -303,7 +303,7 @@ async def mutate(req:Request,action:str):
             c.execute('INSERT OR IGNORE INTO acceptances(user_id,version) VALUES(?,?)',(uid,ver))
         elif action=='book':book(c,id_('slot'),u=u,purchase=id_('purchase'))
         elif action in ('cancel','owner_cancel','complete'):
-            from booking_store import BookingStore, transition
+            from booking_store import transition
             transition(BookingStore(c,'sqlite'),id_(),u,'complete' if action=='complete' else 'cancel')
         elif action in ('task_add','assign_task'):
             owner_id=uid if action=='task_add' else id_('user')

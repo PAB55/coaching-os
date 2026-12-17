@@ -2,6 +2,8 @@
 from request_security import bounded_body, token_equal
 import hashlib, hmac, json, secrets, time
 import growth_queue, pipeline
+from privacy_export import personal_export_shared
+from database_runtime import sqlite_scope
 from booking_store import BookingStore
 import access_recovery
 from datetime import datetime, timedelta, timezone
@@ -47,44 +49,7 @@ def issue(a,c,user_id):
     return access_recovery.issue(BookingStore(c,'sqlite'),user_id,int(time.time()))
 
 def personal_export(a,c,uid):
-    # Explicit allowlist: no credentials, session tokens, other clients or internal audit.
-    u=a.one(c,'SELECT id,email,name,role,region,marketing,created FROM users WHERE id=?',uid)
-    data={'profile':dict(u)}
-    for name,query in {
-        'purchases':'SELECT id,program_id,amount,credits,status,created FROM purchases WHERE user_id=?',
-        'subscriptions':'SELECT id,program_id,amount,credits,status,cycle,created FROM subscriptions WHERE user_id=?',
-        'appointments':'SELECT a.id,a.status,s.starts,s.ends FROM appointments a JOIN slots s ON s.id=a.slot_id WHERE a.user_id=?',
-        'agreements':'SELECT a.version,a.created,g.body,g.hash FROM acceptances a JOIN agreements g ON g.version=a.version WHERE a.user_id=?',
-        'tasks':'SELECT id,title,done,created FROM tasks WHERE user_id=?',
-        'requests':'SELECT id,kind,status,created FROM privacy WHERE user_id=?',
-        'companion_membership':'SELECT price,period_end,renew,cycle FROM companion_memberships WHERE user_id=?',
-        'companion_charges':'SELECT cycle,amount,created FROM companion_charges WHERE user_id=?',
-        'companion_consents':'SELECT version,accepted FROM companion_consents WHERE user_id=?',
-        'companion_responses':'SELECT topic,reply,created FROM companion_turns WHERE user_id=?',
-        'companion_usage':'SELECT day,count FROM companion_usage WHERE user_id=?',
-        'companion_memory':'SELECT enabled,CASE WHEN updated>=unixepoch()-2592000 THEN goal_id END AS goal_id,CASE WHEN updated>=unixepoch()-2592000 THEN intent END AS intent,CASE WHEN updated>=unixepoch()-2592000 THEN updated END AS updated FROM companion_memory WHERE user_id=? AND enabled=1',
-        'companion_bookmarks':'SELECT goal_id,focus,updated FROM companion_bookmarks WHERE user_id=? AND updated>=unixepoch()-7776000',
-        'companion_provider_usage':'SELECT day,count FROM companion_provider_usage WHERE user_id=?',
-        'companion_goal_reviews':'SELECT goal_id,reviewed,revision,decision,completed,remaining_minutes FROM companion_goal_reviews WHERE user_id=?',
-        'companion_checkins':'SELECT day,available,worked,status,blocker FROM companion_checkins WHERE user_id=?',
-        'companion_coaching_feedback':'SELECT day,goal_id,blocker,rating,tactic FROM companion_coaching_feedback WHERE user_id=?',
-        'companion_step_events':'SELECT goal_id,ordinal,done,day FROM companion_step_events WHERE user_id=?',
-        'companion_reminders':'SELECT cadence,hour,weekday FROM companion_reminder_prefs WHERE user_id=?',
-        'companion_enrollments':'SELECT course FROM companion_enrollments WHERE user_id=?',
-        'companion_lessons':'SELECT course,lesson FROM companion_course_progress WHERE user_id=?',
-        'stripe_test_membership_orders':'SELECT id,amount,created,status,period_end,verified,cancel_requested,revoked,renew FROM stripe_membership_orders WHERE user_id=?',
-        'stripe_test_membership_invoices':'SELECT i.id,i.amount,i.period_start,i.period_end,i.valid FROM stripe_membership_invoices i JOIN stripe_membership_orders o ON o.id=i.order_id WHERE o.user_id=?',
-        'stripe_test_intake_orders':'SELECT id,slot_id,amount,created,status,appointment_id,cancel_requested FROM stripe_intake_orders WHERE user_id=?',
-        'companion_intake_payments':'SELECT appointment_id,amount,created,refunded FROM companion_intake_payments WHERE user_id=?',
-        'companion_preferences':'SELECT tone,detail,format,accountability FROM companion_preferences WHERE user_id=?',
-        'companion_intake':'SELECT appointment_id,version,domain,days,minutes,blocker,style,cadence,tone,detail,format,accountability,approved,confirmed,revision,goal_id FROM companion_intakes WHERE user_id=?',
-    }.items():data[name]=[dict(r) for r in a.allrows(c,query,uid)]
-    import planner
-    data['companion_goals']=planner.goals(c,uid)
-    data['referral_preferences']={'link_active':bool(a.one(c,'SELECT 1 FROM referral_codes WHERE user_id=? AND active=1',uid)),'signup_attributed':bool(a.one(c,'SELECT 1 FROM referrals WHERE new_user_id=?',uid))}
-    data['account_security']={'mfa_enabled':bool(a.one(c,'SELECT 1 FROM mfa WHERE user_id=? AND active=1',uid))}
-    data['lead']=[dict(r) for r in a.allrows(c,'SELECT name,email,region,interest,source,stage,marketing,created FROM leads WHERE email=?',u['email'])]
-    return data
+    return personal_export_shared(BookingStore(c,'sqlite'),uid,int(time.time()))
 
 def register(a):
     app=a.app
@@ -102,7 +67,8 @@ def register(a):
         with a.db() as c:return a.page(req,c,'access.html')
     @app.get('/portal/export')
     def export(req:Request):
-        with a.db() as c:
+        # Authorize and read all personal sections within the same read-only snapshot.
+        with sqlite_scope(a.DB,'snapshot') as c:
             u=a.auth(c,req,'client');return JSONResponse(personal_export(a,c,u['id']),headers={'Content-Disposition':'attachment; filename="my-synthetic-data.json"'})
     @app.post('/business/{action}')
     async def business(req:Request,action:str):

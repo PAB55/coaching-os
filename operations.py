@@ -40,6 +40,11 @@ def validate(c):
     tables={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     if not {'users','settings','sessions','appointments','companion_intakes','course_media','stripe_membership_orders','access_tokens','checkouts'}.issubset(tables):raise ValueError('Not a supported Coaching OS V14+ database.')
     assert_synthetic_addresses(c)
+    # Older supported archives need not have feedback; newer archives must preserve its owner boundary.
+    if 'companion_coaching_feedback' in tables:
+        if 'companion_goals' not in tables:raise ValueError('Feedback goal ownership integrity check failed.')
+        import coaching_feedback
+        coaching_feedback.assert_integrity(c)
     if not c.execute("SELECT 1 FROM users WHERE role='owner'").fetchone():raise ValueError('No owner account in backup.')
 
 def safe_write(path,data):

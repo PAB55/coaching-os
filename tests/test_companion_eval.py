@@ -13,7 +13,8 @@ from test_companion import post,setup
 def test_offline_evaluation_contracts():
     result=companion_eval.evaluate()
     failed=[r for r in result['cases'] if not r['passed']]
-    assert result['total']==449
+    # Original 449 contracts plus 400 adaptive-feedback cases in 0.43.0.
+    assert result['total']==849
     assert not failed,failed
 
 
