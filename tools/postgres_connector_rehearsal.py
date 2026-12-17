@@ -21,16 +21,16 @@ def fixture_query(store, sql, *params):
     return store.connection.execute(sql,params)
 
 
-def seed_connector(store):
+def seed_connector(store,prefix='connector',appointment_year=2029):
     q=lambda sql,*args:fixture_query(store,sql,*args)
     users=[q("INSERT INTO users(email,name,password,role) VALUES(?,'Connector fixture','not-a-login','client') RETURNING id",
-             f'connector-fixture-{i}@example.test').fetchone()['id'] for i in (1,2)]
+             f'{prefix}-fixture-{i}@example.test').fetchone()['id'] for i in (1,2)]
     first,second=users
     goals=[planner.make_plan_shared(store,uid,'career',30,15,DAY) for uid in users]
     appointments=[]
     for i,uid in enumerate(users):
         slot=q("INSERT INTO slots(starts,ends,kind) VALUES(?,?,'discovery') RETURNING id",
-               f'2029-01-2{i}T10:00:00+00:00',f'2029-01-2{i}T11:00:00+00:00').fetchone()['id']
+               f'{appointment_year}-01-2{i}T10:00:00+00:00',f'{appointment_year}-01-2{i}T11:00:00+00:00').fetchone()['id']
         aid=q("INSERT INTO appointments(user_id,slot_id,status) VALUES(?,?,'completed') RETURNING id",uid,slot).fetchone()['id']
         appointments.append(aid)
         q('INSERT INTO companion_intakes(user_id,appointment_id,version,approved,confirmed,revision,goal_id) VALUES(?,?,?,?,?,1,?)',

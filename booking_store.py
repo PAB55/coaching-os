@@ -10,12 +10,16 @@ from memory_store import SQL as MEMORY_SQL
 from coaching_feedback import SQL as FEEDBACK_SQL
 from privacy_export import SQL as EXPORT_SQL
 from connector_store import SQL as CONNECTOR_SQL
+from companion_access import SQL as ACCESS_SQL
+from development_reads import SQL as DEVELOPMENT_SQL
 
 SQLITE = {
     **MEMORY_SQL,
     **FEEDBACK_SQL,
     **EXPORT_SQL,
     **CONNECTOR_SQL,
+    **ACCESS_SQL,
+    **DEVELOPMENT_SQL,
     'engagement_checkin': 'INSERT INTO companion_checkins(user_id,day,available,worked,status,blocker) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET available=excluded.available,worked=excluded.worked,status=excluded.status,blocker=excluded.blocker',
     'engagement_reminder': 'INSERT INTO companion_reminder_prefs(user_id,cadence,hour,weekday) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET cadence=excluded.cadence,hour=excluded.hour,weekday=excluded.weekday',
     'engagement_course_enabled': 'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',
@@ -56,6 +60,10 @@ SQLITE = {
     'profile_full': 'SELECT p.*,a.status AS appointment_status,s.starts,s.ends FROM companion_intakes p JOIN appointments a ON a.id=p.appointment_id JOIN slots s ON s.id=a.slot_id WHERE p.user_id=?',
     'save_profile': 'UPDATE companion_intakes SET version=?,domain=?,days=?,minutes=?,blocker=?,style=?,cadence=?,approved=?,confirmed=NULL,revision=revision+1,tone=?,detail=?,format=?,accountability=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',
     'confirm_profile': 'UPDATE companion_intakes SET confirmed=?,goal_id=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',
+    'roadmap_record': 'SELECT r.* FROM companion_goal_reviews r JOIN companion_goals g ON g.id=r.goal_id AND g.user_id=r.user_id WHERE r.user_id=? AND r.goal_id=?',
+    'roadmap_step': 'UPDATE companion_steps SET due=? WHERE goal_id=? AND ordinal=? AND done=0 AND EXISTS (SELECT 1 FROM companion_goals g WHERE g.id=companion_steps.goal_id AND g.user_id=?)',
+    'roadmap_goal': 'UPDATE companion_goals SET days=?,minutes=?,due=?,blocker=? WHERE id=? AND user_id=?',
+    'roadmap_save': 'INSERT INTO companion_goal_reviews(goal_id,user_id,reviewed,revision,decision,completed,remaining_minutes) VALUES(?,?,?,?,?,?,?) ON CONFLICT(goal_id) DO UPDATE SET reviewed=excluded.reviewed,revision=excluded.revision,decision=excluded.decision,completed=excluded.completed,remaining_minutes=excluded.remaining_minutes WHERE companion_goal_reviews.user_id=excluded.user_id AND companion_goal_reviews.revision=?',
     'goal_count': 'SELECT COUNT(*) AS n FROM companion_goals WHERE user_id=?',
     'goal_list': 'SELECT g.*,s.ordinal AS step_ordinal,s.due AS step_due,s.done AS step_done FROM companion_goals g LEFT JOIN companion_steps s ON s.goal_id=g.id WHERE g.user_id=? ORDER BY g.id DESC,s.ordinal',
     'goal_detail': 'SELECT g.*,s.ordinal AS step_ordinal,s.due AS step_due,s.done AS step_done FROM companion_goals g LEFT JOIN companion_steps s ON s.goal_id=g.id WHERE g.user_id=? AND g.id=? ORDER BY s.ordinal',
@@ -320,7 +328,7 @@ def complete_intake(store, uid, actor, attended, now=None):
     if actor['role'] != 'owner':
         fail(403, 'Owner required.')
     now = datetime.now(timezone.utc) if now is None else now
-    profile = store.one('intake_attendance', uid)
+    profile = store.one('profile_owned', uid)
     if not profile:
         fail(404, 'Intake not found.')
     if profile['appointment_status'] != 'booked' or profile['ends'] > now.isoformat() or attended is not True:

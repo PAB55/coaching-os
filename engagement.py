@@ -8,8 +8,11 @@ import companion as cp
 import onboarding,planner,courses as course_builder
 import guidance, roadmap, progress_insights, adaptive_coaching, coaching_outcomes, coaching_feedback
 import personalization
+import companion_access
+import development_reads
 import engagement_store as mutations
 from booking_store import BookingStore
+from database_runtime import sqlite_scope
 
 # Immutable v1 curriculum: edits require a new version/key, not changing lesson indices.
 COURSES={
@@ -28,14 +31,16 @@ def migrate(a,c):
     if 'weekday' not in cols:c.execute('ALTER TABLE companion_reminder_prefs ADD COLUMN weekday INTEGER NOT NULL DEFAULT 0 CHECK(weekday BETWEEN 0 AND 6)')
 
 def due(pref,local):
-    return pref['hour']<=local.hour<=20 and (pref['cadence']=='daily' or (pref['cadence']=='weekly' and local.weekday()==pref['weekday']))
+    return development_reads.due(pref,local)
 def eligible(a,c,uid,now=None):
-    u=a.one(c,'SELECT region,role FROM users WHERE id=?',uid)
-    return bool(u and u['role']=='client' and u['region']=='NY' and onboarding.ready(c,uid) and cp.consent(a,c,uid) and cp.active(cp.membership(a,c,uid),int(time.time()) if now is None else now))
+    return bool(companion_access.eligible_profile(BookingStore(c,'sqlite'),uid,int(time.time()) if now is None else now,*companion_access.billing_configuration()))
 
 def today(a):return datetime.now(a.TZ).date()
 def recommend(c,uid,day,minutes=None,blocker=None):
-    goals=planner.goals(c,uid);pending=[(g,s) for g in goals for s in g['steps'] if not s['done']]
+    return recommend_shared(BookingStore(c,'sqlite'),uid,day,minutes,blocker)
+
+def recommend_shared(store,uid,day,minutes=None,blocker=None):
+    goals=planner.goals_shared(store,uid);pending=[(g,s) for g in goals for s in g['steps'] if not s['done']]
     if not pending:return 'No pending milestones. Review your completed work or create a new practical goal.'
     # First incomplete step per goal; earliest due first, then shorter step, stable id.
     first=[(g,next(s for s in g['steps'] if not s['done'])) for g in goals if g['completed']<g['total']]
@@ -55,11 +60,13 @@ def adjustment_context(c,uid,day,strategy,checkin,comparison,history):
 
 
 def report(c,uid,day,window=7):
+    return report_shared(BookingStore(c,'sqlite'),uid,day,window)
+
+def report_shared(store,uid,day,window=7):
     start=(day-timedelta(days=window-1)).isoformat();end=day.isoformat()
-    rows=c.execute('SELECT * FROM companion_checkins WHERE user_id=? AND day BETWEEN ? AND ? ORDER BY day DESC',(uid,start,end)).fetchall()
-    # Count distinct currently complete steps whose latest change is within this window; no inflated toggles.
-    completions=c.execute('SELECT COUNT(*) FROM companion_step_events e JOIN companion_steps s ON s.goal_id=e.goal_id AND s.ordinal=e.ordinal WHERE e.user_id=? AND e.day BETWEEN ? AND ? AND e.done=1 AND s.done=1 AND e.id=(SELECT MAX(x.id) FROM companion_step_events x WHERE x.goal_id=e.goal_id AND x.ordinal=e.ordinal)',(uid,start,end)).fetchone()[0]
-    return {'start':start,'end':end,'days':len(rows),'minutes':sum(r['worked'] for r in rows),'completed':completions,'history':rows,'next':recommend(c,uid,day,rows[0]['available'] if rows and rows[0]['day']==end else None,rows[0]['blocker'] if rows and rows[0]['day']==end else None)}
+    rows=store.rows('development_checkins',uid,start,end)
+    completions=store.rows('development_completions',uid,start,end)[0]['n']
+    return {'start':start,'end':end,'days':len(rows),'minutes':sum(r['worked'] for r in rows),'completed':completions,'history':rows,'next':recommend_shared(store,uid,day,rows[0]['available'] if rows and rows[0]['day']==end else None,rows[0]['blocker'] if rows and rows[0]['day']==end else None)}
 
 def step_event(c,uid,gid,ordinal,done,day):
     c.execute('INSERT INTO companion_step_events(user_id,goal_id,ordinal,done,day) VALUES(?,?,?,?,?)',(uid,gid,ordinal,done,day.isoformat()))
@@ -75,35 +82,21 @@ def clear(c,uid):
     c.execute("UPDATE outbox SET status='suppressed' WHERE kind='companion_reminder' AND status='queued' AND recipient=(SELECT email FROM users WHERE id=?)",(uid,))
 
 def reminder_allowed(a,c,row,now):
-    if row['kind']!='companion_reminder':return True
-    u=a.one(c,'SELECT id FROM users WHERE email=?',row['recipient'])
-    if not u or not eligible(a,c,u['id'],int(now.timestamp())) or a.one(c,'SELECT 1 FROM suppression WHERE email=?',row['recipient']):return False
-    pref=a.one(c,'SELECT * FROM companion_reminder_prefs WHERE user_id=?',u['id'])
-    # Recheck cadence and current local date immediately before simulated delivery.
-    local=now.astimezone(a.TZ).date();key=f'companion:{u["id"]}:{pref["cadence"]}:{local.isoformat()}' if pref else ''
-    if not pref or key!=row['event_key'] or not due(pref,now.astimezone(a.TZ)):return False
-    return not bool(a.one(c,'SELECT 1 FROM companion_checkins WHERE user_id=? AND day=?',u['id'],local.isoformat()))
+    return development_reads.reminder_allowed(BookingStore(c,'sqlite'),row,now,a.TZ,*companion_access.billing_configuration())
 
 def queue(a,c,now):
-    local=now.astimezone(a.TZ);n=0
-    for r in a.allrows(c,'SELECT p.*,u.email FROM companion_reminder_prefs p JOIN users u ON u.id=p.user_id'):
-        if not due(r,local):continue
-        key=f'companion:{r["user_id"]}:{r["cadence"]}:{local.date().isoformat()}'
-        row={'kind':'companion_reminder','recipient':r['email'],'event_key':key}
-        if reminder_allowed(a,c,row,now) and not a.one(c,"SELECT 1 FROM outbox WHERE event_key=? OR (event_key IN (?,?) AND status IN ('queued','simulated'))",key,f'companion:{r["user_id"]}:daily:{local.date().isoformat()}',f'companion:{r["user_id"]}:weekly:{local.date().isoformat()}'):
-            a.job(c,r['email'],'companion_reminder','Synthetic reminder: visit your private planning workspace to review your next steps.',key);n+=1
-    return n
+    return development_reads.queue(BookingStore(c,'sqlite'),now,a.TZ,*companion_access.billing_configuration())
 
 def register(a):
     course_builder.register(a)
     @a.app.get('/development')
     def view(req:Request, strategy:str="deadline"):
-        with a.db() as c:
+        with sqlite_scope(a.DB,'snapshot') as c:
             u=a.auth(c,req,'client');uid=u['id'];allowed=eligible(a,c,uid)
             if not allowed:return a.page(req,c,'development.html',allowed=False)
-            pref=a.one(c,'SELECT * FROM companion_reminder_prefs WHERE user_id=?',uid)
+            pref=BookingStore(c,'sqlite').one('reminder_pref',uid)
             if strategy not in guidance.STRATEGIES:a.fail(400,'Unknown comparison strategy.')
-            day=today(a);checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,day.isoformat())
+            day=today(a);checkin=BookingStore(c,'sqlite').one('development_checkin_today',uid,day.isoformat())
             available=checkin['available'] if checkin else None
             comparison=guidance.choices(c,uid,day,available,strategy)
             allocation=guidance.daily_plan(comparison,available)
@@ -144,7 +137,7 @@ def register(a):
                 strategy=g('strategy')
                 if strategy not in guidance.STRATEGIES:a.fail(400,'Unknown comparison strategy.')
                 day=today(a)
-                checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,day.isoformat())
+                checkin=BookingStore(c,'sqlite').one('development_checkin_today',uid,day.isoformat())
                 comparison=guidance.choices(c,uid,day,checkin['available'] if checkin else None,strategy)
                 _,feedback=adjustment_context(c,uid,day,strategy,checkin,comparison,progress_insights.review(c,uid,day))
                 try:coaching_feedback.save_shared(store,uid,day,feedback,g('token'),g('rating'),g('tactic') or 'unspecified')

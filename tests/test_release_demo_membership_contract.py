@@ -12,7 +12,7 @@ SQL = {
     'demo_charge': 'INSERT INTO companion_charges(user_id,cycle,amount,created) VALUES(?,?,?,?)',
     'privacy_demo_renew': 'UPDATE companion_memberships SET renew=0 WHERE user_id=?',
     'membership_owned': 'SELECT * FROM stripe_membership_orders WHERE user_id=?',
-    'profile_full': 'SELECT * FROM profiles WHERE user_id=?',
+    'profile_owned': 'SELECT * FROM profiles WHERE user_id=?',
     'membership_consent': 'SELECT 1 FROM companion_consents WHERE user_id=? AND version=?',
 }
 

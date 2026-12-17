@@ -19,21 +19,12 @@ SQL = {
 }
 
 
-def billing_configuration():
-    """Credential validation is local syntax only, never a provider request."""
-    import stripe_membership as sm
-    if not sm.enabled():
-        return False, False
-    try:
-        sm.key()
-    except ValueError:
-        return True, False
-    return True, True
+from companion_access import billing_configuration, eligible_profile
 
 
 def binding(store, uid, now, stripe_mode=False, stripe_key_valid=False):
     """Return the exact current authorization binding, or fail closed."""
-    import onboarding, companion, stripe_membership, service_control
+    import service_control
     user = store.one('connector_user', uid)
     if not user or user['role']!='client' or user['region']!='NY' or not user['email'].endswith('@example.test'):
         return None
@@ -42,17 +33,8 @@ def binding(store, uid, now, stripe_mode=False, stripe_key_valid=False):
     service_state = service_control.state_shared(store)
     if service_state[0]!='running':
         return None
-    profile=store.one('connector_profile',uid)
-    if (not profile or profile['appointment_status']!='completed' or profile['version']!=onboarding.VERSION
-            or not profile['approved'] or not profile['confirmed']
-            or profile['ends']>datetime.fromtimestamp(now,timezone.utc).isoformat()
-            or not store.one('membership_consent',uid,companion.VERSION)):
-        return None
-    if stripe_mode or store.one('membership_owned',uid):
-        member = stripe_membership.entitlement_shared(store,uid,now) if stripe_mode and stripe_key_valid else None
-    else:
-        member = store.one('demo_membership',uid)
-    if not companion.active(member,now):
+    profile=eligible_profile(store,uid,now,stripe_mode,stripe_key_valid)
+    if profile is None:
         return None
     return (profile['appointment_id'],profile['revision'],service_state[1])
 

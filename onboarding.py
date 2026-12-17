@@ -3,6 +3,7 @@ from request_security import bounded_body, token_equal
 from datetime import datetime,timezone
 import planner,hmac,time,os
 import personalization
+import companion_access
 import stripe_intake
 from urllib.parse import parse_qs
 from fastapi import Request
@@ -24,19 +25,17 @@ def refund(c,appointment_id,now=None):
     mark_cancelled_refunds(BookingStore(c,'sqlite'),appointment_id,now)
 
 def profile(c,uid):
-    return BookingStore(c,'sqlite').one('profile_full',uid)
+    return BookingStore(c,'sqlite').one('profile_owned',uid)
 
 def ready(c,uid):
-    p=profile(c,uid)
-    return bool(p and p['appointment_status']=='completed' and p['version']==VERSION and p['confirmed'] and p['approved'] and p['ends']<=datetime.now(timezone.utc).isoformat())
+    return bool(companion_access.ready_profile(BookingStore(c,'sqlite'),uid,datetime.now(timezone.utc)))
 
 def available(a,c):
-    return [s for s in a.allrows(c,"SELECT s.* FROM slots s WHERE s.closed=0 AND kind='discovery' AND starts>? AND NOT EXISTS(SELECT 1 FROM appointments a JOIN slots b ON b.id=a.slot_id WHERE a.status!='cancelled' AND b.starts<s.ends AND b.ends>s.starts) ORDER BY starts",datetime.now(timezone.utc).isoformat()) if not stripe_intake.hold_conflict(c,s)]
+    return BookingStore(c,'sqlite').rows('intake_available',datetime.now(timezone.utc).isoformat())
 
 def context(c,uid):
-    p=profile(c,uid)
-    if not ready(c,uid):return None
-    return dict(p)
+    p=companion_access.ready_profile(BookingStore(c,'sqlite'),uid,datetime.now(timezone.utc))
+    return dict(p) if p else None
 
 def register(a):
     def fields(req,f,u):
@@ -44,7 +43,7 @@ def register(a):
     @a.app.get('/onboarding')
     def client(req:Request):
         with a.db() as c:
-            u=a.auth(c,req,'client');return a.page(req,c,'onboarding.html',profile=profile(c,u['id']),slots=available(a,c),ready=ready(c,u['id']),catalog=planner.CATALOG,styles=STYLES,cadences=CADENCES,version=VERSION,preference_fields=personalization.FIELDS,fee=demo_fee(),stripe_mode=stripe_intake.enabled(),payment=a.one(c,'SELECT * FROM companion_intake_payments WHERE appointment_id=(SELECT appointment_id FROM companion_intakes WHERE user_id=?)',u['id']))
+            u=a.auth(c,req,'client');return a.page(req,c,'onboarding.html',profile=profile(c,u['id']),slots=available(a,c),ready=ready(c,u['id']),catalog=planner.CATALOG,styles=STYLES,cadences=CADENCES,version=VERSION,preference_fields=personalization.FIELDS,fee=demo_fee(),stripe_mode=stripe_intake.enabled(),payment=BookingStore(c,'sqlite').one('intake_payment_owned',u['id']))
     @a.app.get('/onboarding/admin')
     def owner(req:Request):
         with a.db() as c:
@@ -59,7 +58,7 @@ def register(a):
         g=lambda k:f.get(k,'');owner_action=action in ('draft','approve','complete','revoke')
         if action not in ('book','confirm','reset','draft','approve','complete','revoke'):a.fail(404,'Unknown action.')
         with a.db(True) as c:
-            u=a.auth(c,req,'owner' if owner_action else 'client');fields(req,f,u);uid=a.integer(g('user')) if owner_action else u['id'];p=profile(c,uid);now=datetime.now(timezone.utc).isoformat()
+            u=a.auth(c,req,'owner' if owner_action else 'client');fields(req,f,u);uid=a.integer(g('user')) if owner_action else u['id'];p=BookingStore(c,'sqlite').one('profile_full',uid) if action in ('reset','revoke') else profile(c,uid);now=datetime.now(timezone.utc).isoformat()
             if not owner_action and u['region']!='NY':a.fail(403,'NY synthetic demo only.')
             if action=='book':
                 if stripe_intake.enabled() or a.one(c,"SELECT 1 FROM stripe_intake_orders WHERE user_id=? AND status IN ('pending','refund_due')",uid):a.fail(409,'Use test checkout or resolve existing order.')
@@ -89,7 +88,7 @@ def save_profile(store,uid,actor,action,values,prefs,reviewed,now=None):
     """Shared questionnaire transaction; caller owns authentication and writer lock."""
     if actor['role']!='owner':fail(403,'Owner required.')
     if action not in ('draft','approve'):fail(400,'Invalid questionnaire action.')
-    p=store.one('profile_full',uid)
+    p=store.one('profile_owned',uid)
     if not p:fail(404,'Intake not found.')
     now=datetime.now(timezone.utc) if now is None else now
     if p['appointment_status'] not in ('booked','completed'):fail(409,'A valid booked session is required.')
@@ -107,7 +106,7 @@ def save_profile(store,uid,actor,action,values,prefs,reviewed,now=None):
 def confirm_profile(store,uid,actor,revision,appointment,agreed,today,now=None):
     """Accept exactly the approved revision; create goal and milestones atomically."""
     if actor['role']!='client' or actor['id']!=uid:fail(403,'Client required.')
-    p=store.one('profile_full',uid)
+    p=store.one('profile_owned',uid)
     if not p:fail(404,'Intake not found.')
     now=datetime.now(timezone.utc) if now is None else now
     if p['appointment_status']!='completed' or not p['approved'] or p['version']!=VERSION or agreed is not True or p['ends']>now.isoformat():fail(403,'Review the approved questionnaire first.')

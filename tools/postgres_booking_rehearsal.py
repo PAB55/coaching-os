@@ -388,6 +388,8 @@ def main():
             rehearse_export(control, connect, schema)
             from postgres_connector_rehearsal import rehearse_connector
             rehearse_connector(control, connect, schema)
+            from postgres_development_rehearsal import rehearse_development
+            rehearse_development(control, connect, schema)
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')
