@@ -384,6 +384,10 @@ def main():
             retained=control.execute('SELECT * FROM stripe_membership_invoices WHERE order_id=%s',(mid,)).fetchall()
             assert retained==[invoice_before]
             print('PostgreSQL consent withdrawal rollback, intake payment race and membership reconciliation race rehearsal passed.')
+            from postgres_export_rehearsal import rehearse_export
+            rehearse_export(control, connect, schema)
+            from postgres_connector_rehearsal import rehearse_connector
+            rehearse_connector(control, connect, schema)
         finally:
             control.execute('SET search_path TO pg_catalog')
             control.execute('DROP SCHEMA '+schema+' CASCADE')

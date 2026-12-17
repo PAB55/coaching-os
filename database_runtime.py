@@ -50,3 +50,15 @@ def postgres_rehearsal_scope(connection):
         connection.execute("SET LOCAL statement_timeout = '10s'")
         connection.execute('SELECT pg_advisory_xact_lock(62829, 1)')
         yield connection
+
+
+@contextmanager
+def postgres_rehearsal_snapshot(connection):
+    """Borrow an idle fixture connection for an isolated read-only export."""
+    if connection.autocommit is not True or connection.info.transaction_status.name != 'IDLE':
+        raise ValueError('An idle autocommit rehearsal connection is required.')
+    with connection.transaction():
+        connection.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        connection.execute("SET LOCAL lock_timeout = '5s'")
+        connection.execute("SET LOCAL statement_timeout = '10s'")
+        yield connection

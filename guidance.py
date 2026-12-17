@@ -10,10 +10,13 @@ COURSE_MATCHES={
 }
 
 def choices(c,uid,day,minutes=None,strategy='deadline'):
+    return choices_from_goals(planner.goals(c,uid),day,minutes,strategy)
+
+def choices_from_goals(goals,day,minutes=None,strategy='deadline'):
     if strategy not in STRATEGIES:raise ValueError('Unknown strategy.')
     if minutes is not None and (type(minutes) is not int or not 0<=minutes<=120):raise ValueError('Choose 0–120 available minutes.')
     rows=[]
-    for g in planner.goals(c,uid):
+    for g in goals:
         step=next((s for s in g['steps'] if not s['done']),None)
         if not step:continue
         budget=min(g['minutes'],minutes) if minutes is not None else g['minutes']
@@ -71,7 +74,9 @@ def learning(c,uid):
     return sorted(result,key=lambda r:(not r['enrolled'],r['matched_due'] is None,r['matched_due'] or '',r['title'],r['course']))
 
 def priority_reply(c,uid,day,minutes,strategy='deadline'):
-    rows=choices(c,uid,day,minutes,strategy)
+    return priority_reply_from_rows(choices(c,uid,day,minutes,strategy),minutes,strategy)
+
+def priority_reply_from_rows(rows,minutes,strategy='deadline'):
     if not rows:return 'You have no unfinished milestones to compare. Review your completed work or choose a new practical goal.'
     overdue=sum(row['overdue'] for row in rows)
     if minutes==0:

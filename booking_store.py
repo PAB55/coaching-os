@@ -8,10 +8,14 @@ from fastapi import HTTPException
 # Placeholder conversion is limited to fixed, reviewed literals.
 from memory_store import SQL as MEMORY_SQL
 from coaching_feedback import SQL as FEEDBACK_SQL
+from privacy_export import SQL as EXPORT_SQL
+from connector_store import SQL as CONNECTOR_SQL
 
 SQLITE = {
     **MEMORY_SQL,
     **FEEDBACK_SQL,
+    **EXPORT_SQL,
+    **CONNECTOR_SQL,
     'engagement_checkin': 'INSERT INTO companion_checkins(user_id,day,available,worked,status,blocker) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET available=excluded.available,worked=excluded.worked,status=excluded.status,blocker=excluded.blocker',
     'engagement_reminder': 'INSERT INTO companion_reminder_prefs(user_id,cadence,hour,weekday) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET cadence=excluded.cadence,hour=excluded.hour,weekday=excluded.weekday',
     'engagement_course_enabled': 'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',

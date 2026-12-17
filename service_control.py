@@ -7,10 +7,16 @@ KEY='companion_chat_control'
 
 
 def state(c):
-    row=c.execute('SELECT value FROM settings WHERE key=?',(KEY,)).fetchone()
+    from booking_store import BookingStore
+    return state_shared(BookingStore(c,'sqlite'))
+
+
+def state_shared(store):
+    rows=store.rows('connector_setting',KEY)
+    row=rows[0] if rows else None
     # Missing setting is the pre-V25 default; malformed state fails closed.
     if row is None:return ('running','initial')
-    value=row[0].split(':',1)
+    value=row['value'].split(':',1)
     if len(value)!=2 or value[0] not in ('running','paused') or not value[1]:return ('paused','invalid')
     return tuple(value)
 
