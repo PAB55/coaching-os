@@ -44,6 +44,8 @@ def test_current_obstacle_has_precedence():
 
 def test_prior_window_scope_and_same_day_stability():
     c = sqlite3.connect(':memory:')
+    c.execute('CREATE TABLE companion_goals(id INTEGER PRIMARY KEY,user_id INTEGER NOT NULL)')
+    c.execute('INSERT INTO companion_goals VALUES(10,1),(20,1)')
     c.execute('CREATE TABLE companion_coaching_feedback(user_id INTEGER,day TEXT,goal_id INTEGER,blocker TEXT,rating TEXT,PRIMARY KEY(user_id,day))')
     def add(uid,offset,goal,blocker='time',rating='not_helpful'):
         c.execute('INSERT INTO companion_coaching_feedback VALUES(?,?,?,?,?)',(uid,(DAY+timedelta(days=offset)).isoformat(),goal,blocker,rating))

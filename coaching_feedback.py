@@ -5,6 +5,15 @@ from datetime import timedelta
 
 RATINGS = ('not_tried', 'helpful', 'not_helpful')
 TACTICS = ('unspecified', 'primary_v1', 'alternative_v1')
+# The separate goal and check-in foreign keys permit a mismatched owner in imported rows.
+# All feedback reads use alias f and this fixed, server-authored predicate.
+OWNED_GOAL = 'EXISTS (SELECT 1 FROM companion_goals g WHERE g.id=f.goal_id AND g.user_id=f.user_id)'
+
+
+def assert_integrity(c):
+    """Read-only operational check; do not identify, repair or delete suspect rows."""
+    if c.execute(f'SELECT 1 FROM companion_coaching_feedback f WHERE NOT {OWNED_GOAL} LIMIT 1').fetchone():
+        raise ValueError('Feedback goal ownership integrity check failed.')
 
 
 def migrate(c):
@@ -47,7 +56,7 @@ def save(c, uid, day, current, token, rating, tactic='unspecified'):
 
 def summary(c, uid, day):
     start = (day - timedelta(days=13)).isoformat()
-    rows = c.execute('SELECT blocker,rating,COUNT(*) FROM companion_coaching_feedback WHERE user_id=? AND day BETWEEN ? AND ? GROUP BY blocker,rating ORDER BY blocker,rating', (uid,start,day.isoformat())).fetchall()
+    rows = c.execute(f'SELECT blocker,rating,COUNT(*) FROM companion_coaching_feedback f WHERE f.user_id=? AND day BETWEEN ? AND ? AND {OWNED_GOAL} GROUP BY blocker,rating ORDER BY blocker,rating', (uid,start,day.isoformat())).fetchall()
     result = {}
     for blocker,rating,count in rows:
         result.setdefault(blocker,dict.fromkeys(RATINGS,0))[rating] = count
@@ -59,7 +68,7 @@ def prior_for_goal(c, uid, day, rows):
     if not rows:
         return {}
     start = (day - timedelta(days=14)).isoformat()
-    ratings = c.execute('SELECT blocker,rating,COUNT(*) FROM companion_coaching_feedback WHERE user_id=? AND goal_id=? AND day>=? AND day<? GROUP BY blocker,rating ORDER BY blocker,rating', (uid,rows[0]['id'],start,day.isoformat())).fetchall()
+    ratings = c.execute(f'SELECT blocker,rating,COUNT(*) FROM companion_coaching_feedback f WHERE f.user_id=? AND goal_id=? AND day>=? AND day<? AND {OWNED_GOAL} GROUP BY blocker,rating ORDER BY blocker,rating', (uid,rows[0]['id'],start,day.isoformat())).fetchall()
     result = {}
     for blocker,rating,count in ratings:
         result.setdefault(blocker,dict.fromkeys(RATINGS,0))[rating] = count
@@ -69,7 +78,7 @@ def prior_for_goal(c, uid, day, rows):
 def tactic_summary(c, uid, day):
     """Count only explicitly attributed ratings; no imputation or causal ranking."""
     start = (day - timedelta(days=13)).isoformat()
-    rows = c.execute("SELECT blocker,tactic,rating,COUNT(*) FROM companion_coaching_feedback WHERE user_id=? AND day BETWEEN ? AND ? AND tactic IN ('primary_v1','alternative_v1') GROUP BY blocker,tactic,rating ORDER BY blocker,tactic,rating", (uid,start,day.isoformat())).fetchall()
+    rows = c.execute(f"SELECT blocker,tactic,rating,COUNT(*) FROM companion_coaching_feedback f WHERE f.user_id=? AND day BETWEEN ? AND ? AND {OWNED_GOAL} AND tactic IN ('primary_v1','alternative_v1') GROUP BY blocker,tactic,rating ORDER BY blocker,tactic,rating", (uid,start,day.isoformat())).fetchall()
     result = {}
     for blocker,tactic,rating,count in rows:
         result.setdefault(blocker,{}).setdefault(tactic,dict.fromkeys(RATINGS,0))[rating] = count
