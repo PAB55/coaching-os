@@ -10,11 +10,35 @@ TACTICS = ('unspecified', 'primary_v1', 'alternative_v1')
 OWNED_GOAL = 'EXISTS (SELECT 1 FROM companion_goals g WHERE g.id=f.goal_id AND g.user_id=f.user_id)'
 
 
-def assert_integrity(c):
+# Fixed SQL catalog; the BookingStore selects the reviewed backend placeholders.
+SQL = {
+    'feedback_integrity': f'SELECT 1 FROM companion_coaching_feedback f WHERE NOT {OWNED_GOAL} LIMIT 1',
+    'feedback_save': """INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token,tactic)
+        SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM companion_goals WHERE id=? AND user_id=?)
+        ON CONFLICT(user_id,day) DO UPDATE SET
+        goal_id=excluded.goal_id,blocker=excluded.blocker,rating=excluded.rating,token=excluded.token,tactic=excluded.tactic""",
+    'feedback_summary': f'SELECT blocker,rating,COUNT(*) AS n FROM companion_coaching_feedback f WHERE f.user_id=? AND day BETWEEN ? AND ? AND {OWNED_GOAL} GROUP BY blocker,rating ORDER BY blocker,rating',
+    'feedback_prior': f'SELECT blocker,rating,COUNT(*) AS n FROM companion_coaching_feedback f WHERE f.user_id=? AND goal_id=? AND day>=? AND day<? AND {OWNED_GOAL} GROUP BY blocker,rating ORDER BY blocker,rating',
+    'feedback_tactics': f"SELECT blocker,tactic,rating,COUNT(*) AS n FROM companion_coaching_feedback f WHERE f.user_id=? AND day BETWEEN ? AND ? AND {OWNED_GOAL} AND tactic IN ('primary_v1','alternative_v1') GROUP BY blocker,tactic,rating ORDER BY blocker,tactic,rating",
+    'feedback_export': f'SELECT day,goal_id,blocker,rating,tactic FROM companion_coaching_feedback f WHERE f.user_id=? AND {OWNED_GOAL} ORDER BY day',
+    'feedback_delete': 'DELETE FROM companion_coaching_feedback WHERE user_id=?',
+}
+
+
+def _sqlite(c):
+    # Local SQLite runtime adapter; no environment-based backend selection.
+    from booking_store import BookingStore
+    return BookingStore(c, 'sqlite')
+
+
+def assert_integrity_shared(store):
     """Read-only operational check; do not identify, repair or delete suspect rows."""
-    if c.execute(f'SELECT 1 FROM companion_coaching_feedback f WHERE NOT {OWNED_GOAL} LIMIT 1').fetchone():
+    if store.one('feedback_integrity'):
         raise ValueError('Feedback goal ownership integrity check failed.')
 
+
+def assert_integrity(c):
+    return assert_integrity_shared(_sqlite(c))
 
 def migrate(c):
     """Add optional attribution without inferring tactics for older ratings."""
@@ -36,6 +60,11 @@ def context(uid, day, rows, checkin, strategy, adjustment, binding, alternative=
 
 
 def save(c, uid, day, current, token, rating, tactic='unspecified'):
+    return save_shared(_sqlite(c), uid, day, current, token, rating, tactic)
+
+
+def save_shared(store, uid, day, current, token, rating, tactic='unspecified'):
+    """Caller owns authenticated eligibility, current context and writer transaction."""
     if rating not in RATINGS:
         raise ValueError('Choose a valid feedback response.')
     if (not current or current.get('user_id') != uid or current.get('day') != day.isoformat()
@@ -45,44 +74,65 @@ def save(c, uid, day, current, token, rating, tactic='unspecified'):
         raise ValueError('Choose an offered approach, or leave the approach unspecified.')
     # Bind goal ownership in the write itself, even if an internal caller supplies
     # a self-consistent but incorrectly scoped recommendation context.
-    result = c.execute('''INSERT INTO companion_coaching_feedback(user_id,day,goal_id,blocker,rating,token,tactic)
-        SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM companion_goals WHERE id=? AND user_id=?)
-        ON CONFLICT(user_id,day) DO UPDATE SET
-        goal_id=excluded.goal_id,blocker=excluded.blocker,rating=excluded.rating,token=excluded.token,tactic=excluded.tactic''',
-        (uid,day.isoformat(),current['goal_id'],current['blocker'],rating,token,tactic,current['goal_id'],uid))
+    result = store.execute('feedback_save', uid, day.isoformat(), current['goal_id'],
+                           current['blocker'], rating, token, tactic, current['goal_id'], uid)
     if result.rowcount != 1:
         raise RuntimeError('Recommendation changed. Reload before submitting feedback.')
 
 
-def summary(c, uid, day):
-    start = (day - timedelta(days=13)).isoformat()
-    rows = c.execute(f'SELECT blocker,rating,COUNT(*) FROM companion_coaching_feedback f WHERE f.user_id=? AND day BETWEEN ? AND ? AND {OWNED_GOAL} GROUP BY blocker,rating ORDER BY blocker,rating', (uid,start,day.isoformat())).fetchall()
+def _rating_counts(rows):
     result = {}
-    for blocker,rating,count in rows:
-        result.setdefault(blocker,dict.fromkeys(RATINGS,0))[rating] = count
+    for row in rows:
+        result.setdefault(row['blocker'],dict.fromkeys(RATINGS,0))[row['rating']] = row['n']
     return result
 
 
+def summary(c, uid, day):
+    return summary_shared(_sqlite(c), uid, day)
+
+
+def summary_shared(store, uid, day):
+    start = (day - timedelta(days=13)).isoformat()
+    return _rating_counts(store.rows('feedback_summary', uid, start, day.isoformat()))
+
+
 def prior_for_goal(c, uid, day, rows):
+    return prior_for_goal_shared(_sqlite(c), uid, day, rows)
+
+
+def prior_for_goal_shared(store, uid, day, rows):
     """Prior 14 calendar days, same client and goal; exclude today to stabilize its suggestion."""
     if not rows:
         return {}
     start = (day - timedelta(days=14)).isoformat()
-    ratings = c.execute(f'SELECT blocker,rating,COUNT(*) FROM companion_coaching_feedback f WHERE f.user_id=? AND goal_id=? AND day>=? AND day<? AND {OWNED_GOAL} GROUP BY blocker,rating ORDER BY blocker,rating', (uid,rows[0]['id'],start,day.isoformat())).fetchall()
-    result = {}
-    for blocker,rating,count in ratings:
-        result.setdefault(blocker,dict.fromkeys(RATINGS,0))[rating] = count
-    return result
+    return _rating_counts(store.rows('feedback_prior', uid, rows[0]['id'], start, day.isoformat()))
 
 
 def tactic_summary(c, uid, day):
+    return tactic_summary_shared(_sqlite(c), uid, day)
+
+
+def tactic_summary_shared(store, uid, day):
     """Count only explicitly attributed ratings; no imputation or causal ranking."""
     start = (day - timedelta(days=13)).isoformat()
-    rows = c.execute(f"SELECT blocker,tactic,rating,COUNT(*) FROM companion_coaching_feedback f WHERE f.user_id=? AND day BETWEEN ? AND ? AND {OWNED_GOAL} AND tactic IN ('primary_v1','alternative_v1') GROUP BY blocker,tactic,rating ORDER BY blocker,tactic,rating", (uid,start,day.isoformat())).fetchall()
     result = {}
-    for blocker,tactic,rating,count in rows:
-        result.setdefault(blocker,{}).setdefault(tactic,dict.fromkeys(RATINGS,0))[rating] = count
+    for row in store.rows('feedback_tactics', uid, start, day.isoformat()):
+        result.setdefault(row['blocker'],{}).setdefault(row['tactic'],dict.fromkeys(RATINGS,0))[row['rating']] = row['n']
     return result
+
+
+def export(c, uid):
+    return export_shared(_sqlite(c), uid)
+
+
+def export_shared(store, uid):
+    """Scoped allowlist, no token or invalid legacy goal reference."""
+    return store.rows('feedback_export', uid)
+
+
+def delete_shared(store, uid):
+    """Explicit client-authorized deletion, including invalid legacy rows."""
+    store.execute('feedback_delete', uid)
 
 
 def tactic_reply(data):

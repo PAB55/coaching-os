@@ -5,30 +5,31 @@ from progress_insights import ADJUSTMENTS
 
 
 def review(c, uid, day):
+    from booking_store import BookingStore
+    return review_shared(BookingStore(c, 'sqlite'), uid, day)
+
+
+def review_shared(store, uid, day):
     """Use adjacent recorded calendar days only; never impute missing outcomes."""
     start = day - timedelta(days=13)
-    rows = c.execute(
-        'SELECT day,blocker,status,worked FROM companion_checkins '
-        'WHERE user_id=? AND day BETWEEN ? AND ? ORDER BY day',
-        (uid, start.isoformat(), day.isoformat()),
-    ).fetchall()
-    by_day = {r[0]: r for r in rows}
+    rows = store.rows('checkin_outcomes', uid, start.isoformat(), day.isoformat())
+    by_day = {r['day']: r for r in rows}
     result = {k: {'observations': 0, 'followup': 0, 'worked': 0, 'finished': 0}
               for k in ADJUSTMENTS}
     for offset in range(13):
         current = start + timedelta(days=offset)
         first = by_day.get(current.isoformat())
-        if not first or first[1] not in result:
+        if not first or first['blocker'] not in result:
             continue
-        counts = result[first[1]]
+        counts = result[first['blocker']]
         counts['observations'] += 1
         later = by_day.get((current + timedelta(days=1)).isoformat())
         if later is None:
             continue
         counts['followup'] += 1
         # Positive minutes and a finished-task status are separate observations.
-        counts['worked'] += int(later[3] > 0)
-        counts['finished'] += int(later[2] == 'finished')
+        counts['worked'] += int(later['worked'] > 0)
+        counts['finished'] += int(later['status'] == 'finished')
     return [{'blocker': k, **v, 'missing': v['observations'] - v['followup']}
             for k, v in sorted(result.items()) if v['observations']]
 

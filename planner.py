@@ -36,16 +36,45 @@ def make_plan_shared(store,uid,domain,days,minutes,today):
         store.execute('goal_step',gid,i,due)
     return gid
 
-def goals(c,uid):
-    result=[]
-    for g in c.execute('SELECT * FROM companion_goals WHERE user_id=? ORDER BY id DESC',(uid,)):
-        d=dict(g);d['title']=CATALOG[d['domain']][0]; d['steps']=[]
-        for row in c.execute('SELECT ordinal,due,done FROM companion_steps WHERE goal_id=? ORDER BY ordinal',(g['id'],)):
-            step=dict(row);step['title'],step['minutes']=CATALOG[g['domain']][1][step['ordinal']];d['steps'].append(step)
-        d['completed']=sum(s['done'] for s in d['steps']); d['total']=len(d['steps']);d['percent']=round(100*d['completed']/d['total']);result.append(d)
-    return result
+def _goal_read_models(rows):
+    """One owner-scoped query supplies every goal and milestone in a read snapshot."""
+    result={}
+    for row in rows:
+        ordinal=row['step_ordinal']
+        if row['id'] not in result:
+            d={k:v for k,v in row.items() if k not in ('step_ordinal','step_due','step_done')}
+            d['title']=CATALOG[d['domain']][0];d['steps']=[]
+            result[row['id']]=d
+        d=result[row['id']]
+        if ordinal is not None:
+            title,minutes=CATALOG[d['domain']][1][ordinal]
+            d['steps'].append({'ordinal':ordinal,'due':row['step_due'],'done':row['step_done'],'title':title,'minutes':minutes})
+    for d in result.values():
+        d['completed']=sum(s['done'] for s in d['steps']);d['total']=len(d['steps'])
+        if not d['total']:raise ValueError('Goal has no recorded milestones.')
+        d['percent']=round(100*d['completed']/d['total'])
+    return list(result.values())
 
-def lookup(c,uid,gid):return next((g for g in goals(c,uid) if g['id']==gid),None)
+
+def goals_shared(store,uid):
+    return _goal_read_models(store.rows('goal_list',uid))
+
+
+def goals(c,uid):
+    from booking_store import BookingStore
+    return goals_shared(BookingStore(c,'sqlite'),uid)
+
+
+def lookup_shared(store,uid,gid):
+    if type(gid) is not int:return None
+    rows=_goal_read_models(store.rows('goal_detail',uid,gid))
+    return rows[0] if rows else None
+
+
+def lookup(c,uid,gid):
+    from booking_store import BookingStore
+    return lookup_shared(BookingStore(c,'sqlite'),uid,gid)
+
 
 def contextual_reply(goal,intent,today,available=None):
     if not goal:return 'Create a goal from the planning workspace and select it in chat. I can then help you choose the next task, review progress, or organize your week.'

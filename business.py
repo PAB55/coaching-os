@@ -68,7 +68,6 @@ def personal_export(a,c,uid):
         'companion_provider_usage':'SELECT day,count FROM companion_provider_usage WHERE user_id=?',
         'companion_goal_reviews':'SELECT goal_id,reviewed,revision,decision,completed,remaining_minutes FROM companion_goal_reviews WHERE user_id=?',
         'companion_checkins':'SELECT day,available,worked,status,blocker FROM companion_checkins WHERE user_id=?',
-        'companion_coaching_feedback':f'SELECT day,goal_id,blocker,rating,tactic FROM companion_coaching_feedback f WHERE f.user_id=? AND {coaching_feedback.OWNED_GOAL}',
         'companion_step_events':'SELECT goal_id,ordinal,done,day FROM companion_step_events WHERE user_id=?',
         'companion_reminders':'SELECT cadence,hour,weekday FROM companion_reminder_prefs WHERE user_id=?',
         'companion_enrollments':'SELECT course FROM companion_enrollments WHERE user_id=?',
@@ -80,6 +79,7 @@ def personal_export(a,c,uid):
         'companion_preferences':'SELECT tone,detail,format,accountability FROM companion_preferences WHERE user_id=?',
         'companion_intake':'SELECT appointment_id,version,domain,days,minutes,blocker,style,cadence,tone,detail,format,accountability,approved,confirmed,revision,goal_id FROM companion_intakes WHERE user_id=?',
     }.items():data[name]=[dict(r) for r in a.allrows(c,query,uid)]
+    data['companion_coaching_feedback']=coaching_feedback.export(c,uid)
     import planner
     data['companion_goals']=planner.goals(c,uid)
     data['referral_preferences']={'link_active':bool(a.one(c,'SELECT 1 FROM referral_codes WHERE user_id=? AND active=1',uid)),'signup_attributed':bool(a.one(c,'SELECT 1 FROM referrals WHERE new_user_id=?',uid))}

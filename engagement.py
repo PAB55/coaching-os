@@ -133,7 +133,7 @@ def register(a):
                 mutations.reminders(store,uid,'off');return a.redirect('/development')
             if action=='feedback_delete':
                 if g('confirm')!='yes':a.fail(400,'Confirm deletion of your coaching feedback.')
-                c.execute('DELETE FROM companion_coaching_feedback WHERE user_id=?',(uid,))
+                coaching_feedback.delete_shared(store,uid)
                 return a.redirect('/development')
             if not eligible(a,c,uid):a.fail(403,'Confirmed intake, consent and active membership required.')
             if action=='checkin':
@@ -147,7 +147,7 @@ def register(a):
                 checkin=a.one(c,'SELECT available,blocker FROM companion_checkins WHERE user_id=? AND day=?',uid,day.isoformat())
                 comparison=guidance.choices(c,uid,day,checkin['available'] if checkin else None,strategy)
                 _,feedback=adjustment_context(c,uid,day,strategy,checkin,comparison,progress_insights.review(c,uid,day))
-                try:coaching_feedback.save(c,uid,day,feedback,g('token'),g('rating'),g('tactic') or 'unspecified')
+                try:coaching_feedback.save_shared(store,uid,day,feedback,g('token'),g('rating'),g('tactic') or 'unspecified')
                 except ValueError as e:a.fail(400,str(e))
                 except RuntimeError as e:a.fail(409,str(e))
                 return a.redirect('/development?strategy='+strategy)

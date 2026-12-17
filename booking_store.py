@@ -7,9 +7,11 @@ from fastapi import HTTPException
 
 # Placeholder conversion is limited to fixed, reviewed literals.
 from memory_store import SQL as MEMORY_SQL
+from coaching_feedback import SQL as FEEDBACK_SQL
 
 SQLITE = {
     **MEMORY_SQL,
+    **FEEDBACK_SQL,
     'engagement_checkin': 'INSERT INTO companion_checkins(user_id,day,available,worked,status,blocker) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,day) DO UPDATE SET available=excluded.available,worked=excluded.worked,status=excluded.status,blocker=excluded.blocker',
     'engagement_reminder': 'INSERT INTO companion_reminder_prefs(user_id,cadence,hour,weekday) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET cadence=excluded.cadence,hour=excluded.hour,weekday=excluded.weekday',
     'engagement_course_enabled': 'SELECT 1 FROM companion_course_catalog WHERE course=? AND enabled=1',
@@ -51,6 +53,10 @@ SQLITE = {
     'save_profile': 'UPDATE companion_intakes SET version=?,domain=?,days=?,minutes=?,blocker=?,style=?,cadence=?,approved=?,confirmed=NULL,revision=revision+1,tone=?,detail=?,format=?,accountability=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',
     'confirm_profile': 'UPDATE companion_intakes SET confirmed=?,goal_id=? WHERE user_id=? AND appointment_id=? AND revision=? AND confirmed IS NULL',
     'goal_count': 'SELECT COUNT(*) AS n FROM companion_goals WHERE user_id=?',
+    'goal_list': 'SELECT g.*,s.ordinal AS step_ordinal,s.due AS step_due,s.done AS step_done FROM companion_goals g LEFT JOIN companion_steps s ON s.goal_id=g.id WHERE g.user_id=? ORDER BY g.id DESC,s.ordinal',
+    'goal_detail': 'SELECT g.*,s.ordinal AS step_ordinal,s.due AS step_due,s.done AS step_done FROM companion_goals g LEFT JOIN companion_steps s ON s.goal_id=g.id WHERE g.user_id=? AND g.id=? ORDER BY s.ordinal',
+    'checkin_insights': 'SELECT day,worked,blocker FROM companion_checkins WHERE user_id=? AND day BETWEEN ? AND ? ORDER BY day',
+    'checkin_outcomes': 'SELECT day,blocker,status,worked FROM companion_checkins WHERE user_id=? AND day BETWEEN ? AND ? ORDER BY day',
     'goal_insert': 'INSERT INTO companion_goals(user_id,domain,days,minutes,created,due,blocker) VALUES(?,?,?,?,?,?,?)',
     'goal_step': 'INSERT INTO companion_steps(goal_id,ordinal,due,done) VALUES(?,?,?,0)',
     'goal_blocker': 'UPDATE companion_goals SET blocker=? WHERE id=? AND user_id=?',
@@ -141,6 +147,13 @@ class BookingStore:
 
     def one(self, name, *params):
         return self.execute(name, *params).fetchone()
+
+    def rows(self, name, *params):
+        """Normalize reviewed SELECT results across SQLite tuples/Rows and PG dict rows."""
+        cursor = self.execute(name, *params)
+        columns = [column[0] for column in cursor.description]
+        return [dict(row) if hasattr(row, 'keys') else dict(zip(columns, row))
+                for row in cursor.fetchall()]
 
     def insert(self, *params):
         return self.insert_id('insert', *params)
